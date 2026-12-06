@@ -870,8 +870,8 @@ export function RoleDashboards({
                   Belum ada percakapan aktif. Klik tombol "Tanya Agen" pada salah satu properti untuk memulai chat.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-12 min-h-[440px]">
-                  <div className="md:col-span-5 border-b md:border-b-0 md:border-r border-slate-200 divide-y divide-slate-100 max-h-[500px] overflow-y-auto">
+                <div className="grid grid-cols-1 md:grid-cols-12 md:min-h-[440px]">
+                  <div className="md:col-span-5 border-b md:border-b-0 md:border-r border-slate-200 divide-y divide-slate-100 max-h-[200px] md:max-h-[500px] overflow-y-auto">
                     {chatThreads.map((t) => {
                       const active = t.id === selectedChatId;
                       return (

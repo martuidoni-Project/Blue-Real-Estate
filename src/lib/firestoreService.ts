@@ -801,16 +801,40 @@ export async function purgeAuditLogsAdmin(params: {
   }
 }
 
+const inFlightChatThreads = new Map<string, Promise<ChatThread>>();
+
 export async function getOrCreateChatThread(params: {
   property: PropertyListing;
   visitor: UserProfile;
   visitorEmail?: string;
-}): Promise<string> {
-  const chatId = `${params.property.id}_${params.visitor.uid}`.slice(0, 128);
-  const chatRef = doc(db, 'chats', chatId);
-  try {
-    const snap = await getDoc(chatRef);
-    if (!snap.exists()) {
+}): Promise<ChatThread> {
+  const deterministicId = `${params.property.id}_${params.visitor.uid}`.slice(0, 128);
+  const existingFlight = inFlightChatThreads.get(deterministicId);
+  if (existingFlight) {
+    return existingFlight;
+  }
+
+  const task = (async (): Promise<ChatThread> => {
+    const chatRef = doc(db, 'chats', deterministicId);
+    try {
+      // 1. Check deterministic chat thread first
+      const snap = await getDoc(chatRef);
+      if (snap.exists()) {
+        return { id: snap.id, ...(snap.data() as Omit<ChatThread, 'id'>) };
+      }
+
+      // 2. Fallback check for any existing thread between this visitor and property
+      const existingByVisitor = await getDocs(
+        query(collection(db, 'chats'), where('visitorId', '==', params.visitor.uid), limit(50))
+      );
+      const matchedDoc = existingByVisitor.docs.find(
+        (d) => (d.data() as Omit<ChatThread, 'id'>).propertyId === params.property.id
+      );
+      if (matchedDoc) {
+        return { id: matchedDoc.id, ...(matchedDoc.data() as Omit<ChatThread, 'id'>) };
+      }
+
+      // 3. Create once if no previous thread exists
       await setDoc(chatRef, {
         propertyId: params.property.id,
         propertyTitle: clampString(params.property.title, FIELD_LIMITS.TITLE_MAX),
@@ -834,14 +858,24 @@ export async function getOrCreateChatThread(params: {
         actorRole: params.visitor.role,
         action: 'CHAT_STARTED',
         targetType: 'chat',
-        targetId: chatId,
+        targetId: deterministicId,
         details: `Memulai sesi chat properti "${params.property.title}" ($${Math.round(params.property.price).toLocaleString('en-US')}) bersama ${params.property.agentName}.`,
       });
+
+      const createdSnap = await getDoc(chatRef);
+      return {
+        id: createdSnap.id,
+        ...(createdSnap.data() as Omit<ChatThread, 'id'>),
+      };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `chats/${deterministicId}`);
+    } finally {
+      inFlightChatThreads.delete(deterministicId);
     }
-    return chatId;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `chats/${chatId}`);
-  }
+  })();
+
+  inFlightChatThreads.set(deterministicId, task);
+  return task;
 }
 
 export async function sendChatMessage(params: {

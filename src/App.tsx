@@ -3,7 +3,6 @@ import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   collection,
   doc,
-  getDoc,
   getDocs,
   limit,
   onSnapshot,
@@ -87,6 +86,8 @@ function BlueRealEstateApp() {
 
   // Real-time Chat & Notifications
   const [activeChatThread, setActiveChatThread] = useState<ChatThread | null>(null);
+  const [chatOpenSignal, setChatOpenSignal] = useState(0);
+  const openingChatRef = useRef<string | null>(null);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [liveToast, setLiveToast] = useState<AppNotification | null>(null);
   const seenNotifIdsRef = useRef<Record<string, boolean>>({});
@@ -244,15 +245,28 @@ function BlueRealEstateApp() {
       await handleSignIn();
       return;
     }
-    const chatId = await getOrCreateChatThread({
-      property,
-      visitor: userProfile,
-      visitorEmail: firebaseEmail,
-    });
-    const snap = await getDoc(doc(db, 'chats', chatId));
-    if (snap.exists()) {
-      setActiveChatThread({ id: snap.id, ...(snap.data() as Omit<ChatThread, 'id'>) });
+    if (activeChatThread?.propertyId === property.id) {
+      setChatOpenSignal((n) => n + 1);
       setDetailProperty(null);
+      return;
+    }
+    if (openingChatRef.current === property.id) {
+      return;
+    }
+    openingChatRef.current = property.id;
+    try {
+      const thread = await getOrCreateChatThread({
+        property,
+        visitor: userProfile,
+        visitorEmail: firebaseEmail,
+      });
+      setActiveChatThread(thread);
+      setChatOpenSignal((n) => n + 1);
+      setDetailProperty(null);
+    } finally {
+      if (openingChatRef.current === property.id) {
+        openingChatRef.current = null;
+      }
     }
   };
 
@@ -963,6 +977,7 @@ function BlueRealEstateApp() {
         thread={activeChatThread}
         currentUser={userProfile}
         currentEmail={firebaseEmail}
+        openSignal={chatOpenSignal}
         onClose={() => setActiveChatThread(null)}
       />
     </div>
