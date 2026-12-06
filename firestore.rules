@@ -1,0 +1,479 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 4.1: Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'martuidoni@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwnerUid(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidRole(role) {
+      return role in ['visitor', 'owner', 'agent', 'admin'];
+    }
+
+    // Validation Blueprints (Pillar 2)
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'verificationStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'role', 'verificationStatus', 'requestedRole', 'city', 'agencyLicense', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && isValidRole(data.role)
+        && data.verificationStatus in ['unverified', 'verified', 'rejected']
+        && (!('requestedRole' in data) || data.requestedRole in ['none', 'agent'])
+        && (!('city' in data) || (data.city is string && data.city.size() <= 80))
+        && (!('agencyLicense' in data) || (data.agencyLicense is string && data.agencyLicense.size() <= 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'idNumber', 'address', 'verificationNote', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && (!('phone' in data) || (data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 24))
+        && (!('idNumber' in data) || (data.idNumber is string && data.idNumber.size() >= 8 && data.idNumber.size() <= 32))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 240))
+        && (!('verificationNote' in data) || (data.verificationNote is string && data.verificationNote.size() <= 300))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProperty(data) {
+      return data.keys().hasAll([
+        'title', 'description', 'price', 'listingType', 'propertyType',
+        'status', 'city', 'address', 'lat', 'lng',
+        'bedrooms', 'bathrooms', 'landArea', 'buildingArea', 'imageUrl',
+        'ownerId', 'ownerName', 'agentId', 'agentName', 'featured',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'title', 'description', 'price', 'listingType', 'propertyType',
+        'status', 'city', 'address', 'lat', 'lng',
+        'bedrooms', 'bathrooms', 'landArea', 'buildingArea', 'imageUrl',
+        'ownerId', 'ownerName', 'agentId', 'agentName', 'featured',
+        'createdAt', 'updatedAt'
+      ])
+      && data.title is string && data.title.size() >= 5 && data.title.size() <= 140
+      && data.description is string && data.description.size() >= 10 && data.description.size() <= 2000
+      && (data.price is int || data.price is float) && data.price > 0
+      && data.listingType in ['sale', 'rent']
+      && data.propertyType in ['house', 'apartment', 'villa', 'commercial', 'land']
+      && data.status in ['pending', 'active', 'sold', 'rented', 'rejected']
+      && data.city is string && data.city.size() >= 2 && data.city.size() <= 80
+      && data.address is string && data.address.size() >= 5 && data.address.size() <= 240
+      && (data.lat is int || data.lat is float) && data.lat >= -90 && data.lat <= 90
+      && (data.lng is int || data.lng is float) && data.lng >= -180 && data.lng <= 180
+      && (data.bedrooms is int || data.bedrooms is float) && data.bedrooms >= 0 && data.bedrooms <= 50
+      && (data.bathrooms is int || data.bathrooms is float) && data.bathrooms >= 0 && data.bathrooms <= 50
+      && (data.landArea is int || data.landArea is float) && data.landArea >= 0
+      && (data.buildingArea is int || data.buildingArea is float) && data.buildingArea >= 0
+      && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 500
+      && isValidId(data.ownerId)
+      && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100
+      && isValidId(data.agentId)
+      && data.agentName is string && data.agentName.size() >= 1 && data.agentName.size() <= 100
+      && data.featured is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidFavorite(data) {
+      return data.keys().hasAll(['userId', 'propertyId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'propertyId', 'createdAt'])
+        && isValidId(data.userId)
+        && isValidId(data.propertyId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChatThread(data) {
+      return data.keys().hasAll([
+        'propertyId', 'propertyTitle', 'visitorId', 'visitorName',
+        'agentId', 'agentName', 'ownerId', 'status',
+        'lastMessage', 'lastSenderId', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'propertyId', 'propertyTitle', 'propertyImage', 'visitorId', 'visitorName',
+        'agentId', 'agentName', 'ownerId', 'status',
+        'lastMessage', 'lastSenderId', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.propertyId)
+      && data.propertyTitle is string && data.propertyTitle.size() >= 1 && data.propertyTitle.size() <= 140
+      && (!('propertyImage' in data) || (data.propertyImage is string && data.propertyImage.size() <= 500))
+      && isValidId(data.visitorId)
+      && data.visitorName is string && data.visitorName.size() >= 1 && data.visitorName.size() <= 100
+      && isValidId(data.agentId)
+      && data.agentName is string && data.agentName.size() >= 1 && data.agentName.size() <= 100
+      && isValidId(data.ownerId)
+      && data.status in ['open', 'resolved']
+      && data.lastMessage is string && data.lastMessage.size() <= 500
+      && isValidId(data.lastSenderId)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['chatId', 'senderId', 'senderName', 'senderRole', 'text', 'createdAt'])
+        && data.keys().hasOnly(['chatId', 'senderId', 'senderName', 'senderRole', 'text', 'createdAt'])
+        && isValidId(data.chatId)
+        && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && isValidRole(data.senderRole)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientId', 'senderId', 'title', 'message', 'category', 'read', 'createdAt'])
+        && data.keys().hasOnly(['recipientId', 'senderId', 'title', 'message', 'category', 'propertyId', 'read', 'createdAt'])
+        && isValidId(data.recipientId)
+        && isValidId(data.senderId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 400
+        && data.category in ['status', 'chat', 'verification', 'system']
+        && (!('propertyId' in data) || (data.propertyId is string && data.propertyId.size() <= 128))
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorId', 'actorName', 'actorEmail', 'actorRole', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && data.keys().hasOnly(['actorId', 'actorName', 'actorEmail', 'actorRole', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && isValidId(data.actorId)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100
+        && data.actorEmail is string && data.actorEmail.size() <= 150
+        && isValidRole(data.actorRole)
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 64
+        && data.targetType in ['property', 'user', 'chat', 'system']
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSystemConfig(data) {
+      return data.keys().hasAll(['seededBy', 'seededAt'])
+        && data.keys().hasOnly(['seededBy', 'seededAt'])
+        && isValidId(data.seededBy)
+        && data.seededAt is timestamp;
+    }
+
+    function isAgent() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'agent';
+    }
+
+    // 1. Admins collection
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwnerUid(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isAdmin() && isValidSystemConfig(incoming()) && incoming().seededAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 2. Users collection (Public/Role metadata only; PII is in /private)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwnerUid(userId) || isAdmin() || existing().role == 'agent');
+      allow list: if isAdmin() || (isSignedIn() && resource.data.role == 'agent');
+
+      allow create: if isValidId(userId)
+        && isOwnerUid(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (incoming().role == 'visitor' && incoming().verificationStatus == 'unverified')
+        );
+
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          // Action: Update basic profile info
+          (isOwnerUid(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'city', 'updatedAt'])
+            && incoming().role == existing().role
+            && incoming().verificationStatus == existing().verificationStatus) ||
+          // Action: Complete optional verification to become verified Property Owner
+          (isOwnerUid(userId)
+            && existing().role == 'visitor'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'verificationStatus', 'city', 'requestedRole', 'updatedAt'])
+            && incoming().role == 'owner'
+            && incoming().verificationStatus == 'verified'
+            && existsAfter(/databases/$(database)/documents/users/$(userId)/private/info)) ||
+          // Action: Request Agent upgrade
+          (isOwnerUid(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['requestedRole', 'agencyLicense', 'city', 'updatedAt'])
+            && incoming().role == existing().role
+            && incoming().verificationStatus == existing().verificationStatus)
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // PII Isolated Subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwnerUid(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwnerUid(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(docId) && docId == 'info'
+          && (isOwnerUid(userId) || isAdmin())
+          && isValidUserPrivateInfo(incoming())
+          && incoming().uid == userId
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(docId) && docId == 'info'
+          && (isOwnerUid(userId) || isAdmin())
+          && isValidUserPrivateInfo(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'idNumber', 'address', 'verificationNote', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+      }
+
+      // Saved Favorites Subcollection
+      match /favorites/{propertyId} {
+        allow get: if isValidId(userId) && isValidId(propertyId) && (isOwnerUid(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwnerUid(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(propertyId)
+          && isOwnerUid(userId)
+          && isValidFavorite(incoming())
+          && incoming().userId == userId
+          && incoming().propertyId == propertyId
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/properties/$(propertyId));
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(propertyId) && (isOwnerUid(userId) || isAdmin());
+      }
+    }
+
+    // 3. Properties Collection (Any signed-in user can publish directly; Admin & Agent can monitor all transactions)
+    match /properties/{propertyId} {
+      allow get: if isValidId(propertyId) && (
+        existing().status == 'active' ||
+        isAdmin() ||
+        isAgent() ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || existing().agentId == request.auth.uid))
+      );
+      allow list: if resource.data.status == 'active'
+        || isAdmin()
+        || isAgent()
+        || (isSignedIn() && (resource.data.ownerId == request.auth.uid || resource.data.agentId == request.auth.uid));
+
+      allow create: if isValidId(propertyId)
+        && isSignedIn()
+        && isValidProperty(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (incoming().ownerId == request.auth.uid
+            && incoming().status in ['active', 'pending'])
+        );
+
+      allow update: if isValidId(propertyId)
+        && isSignedIn()
+        && isValidProperty(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          // Terminal state lock: non-admins cannot mutate sold or rented listings
+          (!(existing().status in ['sold', 'rented']) && (
+            // Action: Owner edits listing details
+            (existing().ownerId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'description', 'price', 'listingType', 'propertyType',
+                'city', 'address', 'lat', 'lng', 'bedrooms', 'bathrooms',
+                'landArea', 'buildingArea', 'imageUrl', 'status', 'updatedAt'
+              ])
+              && incoming().status in ['active', 'pending', 'sold', 'rented']) ||
+            // Action: Assigned Agent updates listing status or details
+            (existing().agentId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'featured', 'updatedAt'])
+              && incoming().status in ['active', 'pending', 'sold', 'rented', 'rejected'])
+          ))
+        );
+
+      // Hard delete restricted strictly to Administrator
+      allow delete: if isValidId(propertyId) && isAdmin();
+    }
+
+    // 4. Chats Collection (Admin & Agent can read/list all chat panels for monitoring)
+    match /chats/{chatId} {
+      allow get: if isValidId(chatId) && isSignedIn() && (
+        isAdmin() ||
+        isAgent() ||
+        existing().visitorId == request.auth.uid ||
+        existing().agentId == request.auth.uid ||
+        existing().ownerId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        isAgent() ||
+        resource.data.visitorId == request.auth.uid ||
+        resource.data.agentId == request.auth.uid ||
+        resource.data.ownerId == request.auth.uid
+      );
+
+      allow create: if isValidId(chatId)
+        && isSignedIn()
+        && isValidChatThread(incoming())
+        && incoming().visitorId == request.auth.uid
+        && incoming().lastSenderId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/properties/$(incoming().propertyId));
+
+      allow update: if isValidId(chatId)
+        && isSignedIn()
+        && isValidChatThread(incoming())
+        && incoming().propertyId == existing().propertyId
+        && incoming().visitorId == existing().visitorId
+        && incoming().agentId == existing().agentId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            (existing().visitorId == request.auth.uid || existing().agentId == request.auth.uid || existing().ownerId == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastSenderId', 'status', 'updatedAt'])
+            && incoming().lastSenderId == request.auth.uid
+          )
+        );
+
+      // Hard delete restricted strictly to Administrator
+      allow delete: if isValidId(chatId) && isAdmin();
+
+      // Messages Subcollection (Master Gate Pattern + Admin & Agent read oversight)
+      match /messages/{messageId} {
+        allow get: if isValidId(chatId) && isValidId(messageId) && isSignedIn() && (
+          isAdmin() ||
+          isAgent() ||
+          get(/databases/$(database)/documents/chats/$(chatId)).data.visitorId == request.auth.uid ||
+          get(/databases/$(database)/documents/chats/$(chatId)).data.agentId == request.auth.uid ||
+          get(/databases/$(database)/documents/chats/$(chatId)).data.ownerId == request.auth.uid
+        );
+        allow list: if isValidId(chatId) && isSignedIn() && (
+          isAdmin() ||
+          isAgent() ||
+          get(/databases/$(database)/documents/chats/$(chatId)).data.visitorId == request.auth.uid ||
+          get(/databases/$(database)/documents/chats/$(chatId)).data.agentId == request.auth.uid ||
+          get(/databases/$(database)/documents/chats/$(chatId)).data.ownerId == request.auth.uid
+        );
+
+        allow create: if isValidId(chatId) && isValidId(messageId)
+          && isSignedIn()
+          && isValidChatMessage(incoming())
+          && incoming().chatId == chatId
+          && incoming().senderId == request.auth.uid
+          && incoming().createdAt == request.time
+          && (
+            isAdmin() ||
+            get(/databases/$(database)/documents/chats/$(chatId)).data.visitorId == request.auth.uid ||
+            get(/databases/$(database)/documents/chats/$(chatId)).data.agentId == request.auth.uid ||
+            get(/databases/$(database)/documents/chats/$(chatId)).data.ownerId == request.auth.uid
+          );
+
+        allow update: if false;
+        allow delete: if isValidId(chatId) && isValidId(messageId) && isAdmin();
+      }
+    }
+
+    // 5. Real-Time Notifications Collection
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (
+        isAdmin() || existing().recipientId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.recipientId == request.auth.uid
+      );
+
+      allow create: if isValidId(notificationId)
+        && isSignedIn()
+        && isValidNotification(incoming())
+        && incoming().senderId == request.auth.uid
+        && incoming().read == false
+        && incoming().createdAt == request.time;
+
+      allow update: if isValidId(notificationId)
+        && isSignedIn()
+        && isValidNotification(incoming())
+        && incoming().recipientId == existing().recipientId
+        && incoming().senderId == existing().senderId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          (existing().recipientId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['read']))
+        );
+
+      allow delete: if isValidId(notificationId) && (
+        isAdmin() || (isSignedIn() && existing().recipientId == request.auth.uid)
+      );
+    }
+
+    // 6. Security Activity Audit Logs (Append-Only; Admin & Agent can monitor ongoing transactions)
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && (
+        isAdmin() || isAgent() || existing().actorId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || isAgent() || resource.data.actorId == request.auth.uid
+      );
+
+      allow create: if isValidId(logId)
+        && isSignedIn()
+        && isValidAuditLog(incoming())
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    // 7. System Config / Seed Sentinel
+    match /system/{docId} {
+      allow get: if isValidId(docId) && isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isValidId(docId) && isAdmin() && isValidSystemConfig(incoming()) && incoming().seededAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+  }
+}

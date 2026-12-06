@@ -1,0 +1,6 @@
+{
+  "name": "Blue Real Estate",
+  "description": "Platform real estate interaktif Blue Real Estate untuk properti GTA San Andreas dengan verifikasi akun pengguna, pencarian peta interaktif GTA San Andreas, panel chat agen-pengunjung real-time, notifikasi status, hard delete administrator, dan log audit aktivitas.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
