@@ -27,6 +27,7 @@ import { InteractivePropertyMap } from './components/InteractivePropertyMap';
 import { PropertyDetailModal } from './components/PropertyDetailModal';
 import { PropertyImage } from './components/PropertyImage';
 import { RoleDashboards } from './components/RoleDashboards';
+import { TenantPanelView } from './components/TenantPanelView';
 import { VerificationAndPublishView } from './components/VerificationAndPublishView';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from './lib/firebase';
 import {
@@ -34,6 +35,8 @@ import {
   getOrCreateChatThread,
   markNotificationRead,
   seedInitialCatalog,
+  seedInitialTenants,
+  syncExpiredTenantBookings,
   toggleFavoriteProperty,
 } from './lib/firestoreService';
 import {
@@ -46,10 +49,12 @@ import {
   PROPERTY_TYPE_LABELS,
   type PropertyListing,
   type PropertyType,
+  type TenantBooking,
+  type TenantListing,
   type UserProfile,
 } from './types';
 
-type AppView = 'explore' | 'publish' | 'dashboard';
+type AppView = 'explore' | 'tenant' | 'publish' | 'dashboard';
 
 function BlueRealEstateApp() {
   const [view, setView] = useState<AppView>('explore');
@@ -93,6 +98,13 @@ function BlueRealEstateApp() {
   const seenNotifIdsRef = useRef<Record<string, boolean>>({});
   const initialNotifLoadRef = useRef(true);
   const [seeding, setSeeding] = useState(false);
+
+  // Tenant / Sewa Kamar States
+  const [activeTenants, setActiveTenants] = useState<TenantListing[]>([]);
+  const [loadingTenants, setLoadingTenants] = useState(true);
+  const [activeTenantBookings, setActiveTenantBookings] = useState<TenantBooking[]>([]);
+  const [seedingTenants, setSeedingTenants] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const mapSectionRef = useRef<HTMLElement>(null);
 
@@ -166,6 +178,66 @@ function BlueRealEstateApp() {
     );
     return unsub;
   }, []);
+
+  // Public Active Tenant Listings & Active Bookings listeners + 30s auto-vacate ticker
+  useEffect(() => {
+    const ticker = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(ticker);
+  }, []);
+
+  useEffect(() => {
+    const qTenants = query(
+      collection(db, 'tenantListings'),
+      where('status', '==', 'active'),
+      orderBy('createdAt', 'desc'),
+      limit(60)
+    );
+    const unsubTenants = onSnapshot(
+      qTenants,
+      (snap) => {
+        setActiveTenants(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<TenantListing, 'id'>),
+          }))
+        );
+        setLoadingTenants(false);
+      },
+      (err) => {
+        setLoadingTenants(false);
+        handleFirestoreError(err, OperationType.LIST, 'tenantListings');
+      }
+    );
+
+    const qBookings = query(
+      collection(db, 'tenantBookings'),
+      where('status', '==', 'active'),
+      limit(200)
+    );
+    const unsubBookings = onSnapshot(
+      qBookings,
+      (snap) => {
+        setActiveTenantBookings(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<TenantBooking, 'id'>),
+          }))
+        );
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'tenantBookings')
+    );
+
+    return () => {
+      unsubTenants();
+      unsubBookings();
+    };
+  }, []);
+
+  // Automatically persist 'expired' status when active bookings pass their expiration timestamp
+  useEffect(() => {
+    if (!userProfile || activeTenantBookings.length === 0) return;
+    void syncExpiredTenantBookings(activeTenantBookings, userProfile);
+  }, [userProfile, activeTenantBookings, nowMs]);
 
   // Signed-in Listeners: Favorites & Notifications
   useEffect(() => {
@@ -331,6 +403,43 @@ function BlueRealEstateApp() {
     }
   };
 
+  const handleSeedTenants = async () => {
+    if (!userProfile || userProfile.role !== 'admin' || seedingTenants) return;
+    setSeedingTenants(true);
+    try {
+      await seedInitialTenants(userProfile, firebaseEmail);
+    } finally {
+      setSeedingTenants(false);
+    }
+  };
+
+  const handleOpenChatForTenant = async (tenant: TenantListing) => {
+    const adapted: PropertyListing = {
+      id: tenant.id,
+      title: tenant.title,
+      description: tenant.description,
+      price: tenant.price7Days,
+      listingType: 'rent',
+      propertyType: 'apartment',
+      status: 'active',
+      city: tenant.city,
+      address: tenant.address,
+      lat: tenant.lat,
+      lng: tenant.lng,
+      bedrooms: tenant.totalRooms,
+      bathrooms: 1,
+      landArea: 0,
+      buildingArea: 0,
+      imageUrl: tenant.imageUrl,
+      ownerId: tenant.ownerId,
+      ownerName: tenant.ownerName,
+      agentId: tenant.ownerId,
+      agentName: tenant.ownerName,
+      featured: false,
+    };
+    await handleOpenChatForProperty(adapted);
+  };
+
   const filteredProperties = useMemo(() => {
     return activeProperties.filter((p) => {
       if (listingFilter !== 'all' && p.listingType !== listingFilter) return false;
@@ -416,7 +525,7 @@ function BlueRealEstateApp() {
             Blue Real Estate
           </button>
 
-          {/* Zone 2: 4 concise single-line nav links */}
+          {/* Zone 2: Concise single-line nav links */}
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
             <button
               type="button"
@@ -433,6 +542,15 @@ function BlueRealEstateApp() {
               className="hover:text-[#0A1628] transition-colors whitespace-nowrap shrink-0 pb-0.5 border-b-2 border-transparent"
             >
               Peta Interaktif
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('tenant')}
+              className={`hover:text-[#0A1628] transition-colors whitespace-nowrap shrink-0 pb-0.5 border-b-2 ${
+                view === 'tenant' ? 'text-[#0A1628] border-[#0A1628]' : 'border-transparent'
+              }`}
+            >
+              Sewa Kamar
             </button>
             <button
               type="button"
@@ -537,6 +655,16 @@ function BlueRealEstateApp() {
                         type="button"
                         onClick={() => {
                           setAccountMenuOpen(false);
+                          setView('tenant');
+                        }}
+                        className="w-full text-left px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg"
+                      >
+                        Sewa Kamar / Tenant
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
                           setView('publish');
                         }}
                         className="w-full text-left px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg"
@@ -566,6 +694,13 @@ function BlueRealEstateApp() {
           </button>
           <button type="button" onClick={scrollToMap} className="whitespace-nowrap shrink-0">
             Peta Interaktif
+          </button>
+          <button
+            type="button"
+            onClick={() => setView('tenant')}
+            className={`whitespace-nowrap shrink-0 ${view === 'tenant' ? 'text-[#0A1628] font-semibold' : ''}`}
+          >
+            Sewa Kamar
           </button>
           <button type="button" onClick={() => setView('publish')} className="whitespace-nowrap shrink-0">
             Pasarkan Properti
@@ -628,6 +763,13 @@ function BlueRealEstateApp() {
                       className="px-5 py-3 text-sm font-semibold text-[#0A1628] bg-white hover:bg-blue-50 rounded-lg transition-colors whitespace-nowrap shadow-sm"
                     >
                       Jelajahi Peta Properti
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setView('tenant')}
+                      className="px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shadow-sm"
+                    >
+                      Sewa Kamar / Tenant
                     </button>
                     <button
                       type="button"
@@ -961,6 +1103,22 @@ function BlueRealEstateApp() {
           </>
         )}
 
+        {view === 'tenant' && (
+          <TenantPanelView
+            user={userProfile}
+            userEmail={firebaseEmail}
+            tenants={activeTenants}
+            activeBookings={activeTenantBookings}
+            nowMs={nowMs}
+            loadingTenants={loadingTenants}
+            seedingTenants={seedingTenants}
+            onSeedTenants={() => void handleSeedTenants()}
+            onSignIn={() => void handleSignIn()}
+            onOpenChatWithTenant={(tenant) => void handleOpenChatForTenant(tenant)}
+            onGoToDashboard={() => (userProfile ? setView('dashboard') : void handleSignIn())}
+          />
+        )}
+
         {view === 'publish' && (
           <VerificationAndPublishView
             user={userProfile}
@@ -978,6 +1136,7 @@ function BlueRealEstateApp() {
             favoriteIds={favoriteIds}
             notifications={notifications}
             onGoToPublish={() => setView('publish')}
+            onGoToTenant={() => setView('tenant')}
             onOpenDetail={setDetailProperty}
             onOpenChat={(prop) => void handleOpenChatForProperty(prop)}
           />

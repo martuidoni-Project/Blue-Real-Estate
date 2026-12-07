@@ -10,18 +10,19 @@
 7. **Terminal State Locking**: Once a property reaches `status: 'sold'` or `'rented'`, owners cannot alter its fields unless overridden by `isAdmin()`.
 8. **Master Gate Chat Isolation**: Messages in `chats/{chatId}/messages/{messageId}` validate parent `chats/{chatId}` membership (`visitorId`, `ownerId`, or `isAdmin()`).
 9. **Immutable Audit Trail**: `auditLogs` can only be appended with `actorId == request.auth.uid` and `createdAt == request.time`; updates are unconditionally denied (`allow update: if false`), and only `isAdmin()` may hard-delete logs.
-10. **Admin Hard Delete Cascade**: Only `isAdmin()` may delete properties, chats, chat messages, audit logs, and cross-user notifications.
+10. **Admin & Tenant Owner Hard Delete Cascade**: `isAdmin()` may hard-delete any property, tenant listing/booking, chat, chat message, audit log, or notification. Tenant listing owners (`ownerId == request.auth.uid`) may also permanently hard-delete their own `tenantListings` along with associated `tenantBookings` (`ownerId == request.auth.uid`) and Tenant-scoped `chats`/messages (`ownerId == request.auth.uid && exists(/tenantListings/propertyId)`) to keep Firebase storage lean.
+11. **Tenant Room Rental & Auto-Expiry Invariant**: Owners may publish `tenantListings` with `0 <= occupiedRooms <= totalRooms` (`1..500`). Any signed-in user may create `tenantBookings` for `7`, `14`, or `30` days (`expiresAt > request.time`), referencing an active `tenantListing` via `exists()`/`get()`. Bookings auto-vacate once `expiresAt <= request.time` and can only transition to `'expired'` or `'cancelled'` by the renter, property owner, or Admin.
 
 ## 2. The "Dirty Dozen" Attack Payloads (All Must Return PERMISSION_DENIED)
 1. **Self-Admin Registration**: `POST /users/{uid}` with `{ role: "admin" }` by non-admin user -> DENIED.
 2. **Self-Admin Escalation**: `PATCH /users/{uid}` with `{ role: "admin" }` by visitor/owner -> DENIED.
 3. **Invalid Role Injection**: `PATCH /users/{uid}` with `{ role: "agent" }` -> DENIED (`isValidRole` only allows `visitor`, `owner`, `admin`).
-4. **Unauthenticated Property Creation**: `POST /properties/{id}` without Firebase Auth -> DENIED.
-5. **Owner Spoofing**: `POST /properties/{id}` by signed-in user with `ownerId: "victim_uid"` -> DENIED.
-6. **Shadow Ghost Field Injection**: `POST /properties/{id}` adding extra field `isPromotedBySystem: true` -> DENIED (`hasOnly` check).
-7. **Client Timestamp Forgery**: `POST /auditLogs/{id}` with `createdAt: "2020-01-01T00:00:00Z"` instead of `request.time` -> DENIED.
-8. **Audit Log Tampering**: `PATCH /auditLogs/{id}` attempting to modify `details` -> DENIED (`allow update: if false`).
+4. **Unauthenticated Property / Tenant Creation**: `POST /properties/{id}` or `POST /tenantListings/{id}` without Firebase Auth -> DENIED.
+5. **Owner Spoofing**: `POST /properties/{id}` or `POST /tenantListings/{id}` by signed-in user with `ownerId: "victim_uid"` -> DENIED.
+6. **Shadow Ghost Field Injection**: `POST /properties/{id}` or `POST /tenantListings/{id}` adding extra field `isPromotedBySystem: true` -> DENIED (`hasOnly` check).
+7. **Client Timestamp Forgery**: `POST /auditLogs/{id}` or `POST /tenantBookings/{id}` with forged `createdAt`/`startedAt` -> DENIED.
+8. **Invalid Tenant Duration / Backdated Expiry**: `POST /tenantBookings/{id}` with `durationDays: 99` or `expiresAt <= request.time` -> DENIED.
 9. **PII Scraping**: `GET /users/victim_uid/private/info` by another user -> DENIED.
 10. **Unauthorized Chat Message Injection**: `POST /chats/{chatId}/messages/{msgId}` by an uninvolved third-party user -> DENIED by Master Gate `get()`.
-11. **Non-Admin Hard Delete**: `DELETE /properties/{id}`, `DELETE /chats/{id}`, or `DELETE /auditLogs/{id}` by a visitor or owner -> DENIED.
+11. **Unauthorized Hard Delete**: `DELETE /properties/{id}`, `DELETE /chats/{id}` (for regular properties), `DELETE /auditLogs/{id}`, or `DELETE /tenantListings/{otherOwnersTenantId}` by a non-owner/non-admin -> DENIED.
 12. **Blanket Unscoped List Scrape**: `LIST /notifications` without `recipientId == request.auth.uid` filter by non-admin -> DENIED.

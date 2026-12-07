@@ -69,6 +69,62 @@
         "createdAt", "updatedAt"
       ]
     },
+    "TenantListing": {
+      "title": "TenantListing",
+      "description": "Room rental / Tenant listing with configurable room capacity, occupied count, and 7/14/30-day rates.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 5, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "address": { "type": "string", "minLength": 5, "maxLength": 240 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "totalRooms": { "type": "number" },
+        "occupiedRooms": { "type": "number" },
+        "price7Days": { "type": "number" },
+        "price14Days": { "type": "number" },
+        "price30Days": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "description", "city", "address", "lat", "lng", "imageUrl",
+        "totalRooms", "occupiedRooms", "price7Days", "price14Days", "price30Days",
+        "status", "ownerId", "ownerName", "createdAt", "updatedAt"
+      ]
+    },
+    "TenantBooking": {
+      "title": "TenantBooking",
+      "description": "Active room rental reservation (7, 14, or 30 days) that automatically expires and vacates on expiresAt.",
+      "type": "object",
+      "properties": {
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "tenantImage": { "type": "string", "maxLength": 500 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "renterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "renterName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "roomsCount": { "type": "number" },
+        "durationDays": { "type": "number", "enum": [7, 14, 30] },
+        "totalPrice": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "expired", "cancelled"] },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "tenantId", "tenantTitle", "tenantImage", "ownerId", "ownerName",
+        "renterId", "renterName", "roomsCount", "durationDays", "totalPrice",
+        "status", "startedAt", "expiresAt", "createdAt", "updatedAt"
+      ]
+    },
     "UserFavorite": {
       "title": "UserFavorite",
       "description": "Property bookmarked by a user.",
@@ -145,7 +201,7 @@
         "actorEmail": { "type": "string", "maxLength": 150 },
         "actorRole": { "type": "string", "enum": ["visitor", "owner", "admin"] },
         "action": { "type": "string", "minLength": 2, "maxLength": 64 },
-        "targetType": { "type": "string", "enum": ["property", "user", "chat", "system"] },
+        "targetType": { "type": "string", "enum": ["property", "user", "chat", "tenant", "system"] },
         "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "details": { "type": "string", "minLength": 1, "maxLength": 500 },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -183,6 +239,14 @@
     "/properties/{propertyId}": {
       "schema": { "$ref": "#/entities/Property" },
       "description": "Real estate property listings."
+    },
+    "/tenantListings/{tenantId}": {
+      "schema": { "$ref": "#/entities/TenantListing" },
+      "description": "Room rental / Tenant listings with room capacity, occupied counts, and 7/14/30-day pricing."
+    },
+    "/tenantBookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/TenantBooking" },
+      "description": "Active and expired room rental reservations with automatic expiry vacating."
     },
     "/chats/{chatId}": {
       "schema": { "$ref": "#/entities/ChatThread" },

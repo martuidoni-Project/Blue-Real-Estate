@@ -123,7 +123,7 @@ export interface AuditLogEntry {
   actorEmail: string;
   actorRole: UserRole;
   action: string;
-  targetType: 'property' | 'user' | 'chat' | 'system';
+  targetType: 'property' | 'user' | 'chat' | 'tenant' | 'system';
   targetId: string;
   details: string;
   createdAt?: Timestamp;
@@ -131,10 +131,102 @@ export interface AuditLogEntry {
 
 export interface StorageStats {
   properties: number;
+  tenants: number;
   users: number;
   chats: number;
   notifications: number;
   auditLogs: number;
+}
+
+export type TenantDurationDays = 7 | 14 | 30;
+export type TenantListingStatus = 'active' | 'inactive';
+export type TenantBookingStatus = 'active' | 'expired' | 'cancelled';
+
+export interface TenantListing {
+  id: string;
+  title: string;
+  description: string;
+  city: string;
+  address: string;
+  lat: number;
+  lng: number;
+  imageUrl: string;
+  totalRooms: number;
+  occupiedRooms: number;
+  price7Days: number;
+  price14Days: number;
+  price30Days: number;
+  status: TenantListingStatus;
+  ownerId: string;
+  ownerName: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface TenantBooking {
+  id: string;
+  tenantId: string;
+  tenantTitle: string;
+  tenantImage: string;
+  ownerId: string;
+  ownerName: string;
+  renterId: string;
+  renterName: string;
+  roomsCount: number;
+  durationDays: TenantDurationDays;
+  totalPrice: number;
+  status: TenantBookingStatus;
+  startedAt?: Timestamp;
+  expiresAt?: Timestamp;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface TenantOccupancySummary {
+  totalRooms: number;
+  manualOccupied: number;
+  bookedRooms: number;
+  occupied: number;
+  available: number;
+  activeBookings: TenantBooking[];
+}
+
+export function computeTenantOccupancy(
+  tenant: TenantListing,
+  bookings: TenantBooking[],
+  nowMs: number = Date.now()
+): TenantOccupancySummary {
+  const activeBookings = bookings.filter(
+    (b) =>
+      b.tenantId === tenant.id &&
+      b.status === 'active' &&
+      (b.expiresAt?.toMillis() ?? 0) > nowMs
+  );
+  const bookedRooms = activeBookings.reduce((sum, b) => sum + (b.roomsCount || 1), 0);
+  const manualOccupied = Math.max(0, Math.min(tenant.totalRooms, tenant.occupiedRooms || 0));
+  const occupied = Math.min(tenant.totalRooms, manualOccupied + bookedRooms);
+  const available = Math.max(0, tenant.totalRooms - occupied);
+  return {
+    totalRooms: tenant.totalRooms,
+    manualOccupied,
+    bookedRooms,
+    occupied,
+    available,
+    activeBookings,
+  };
+}
+
+export function getTenantRemainingLabel(expiresAt?: Timestamp | null, nowMs: number = Date.now()): string {
+  if (!expiresAt) return '-';
+  const diff = expiresAt.toMillis() - nowMs;
+  if (diff <= 0) return 'Expired (Otomatis Kosong)';
+  const totalMinutes = Math.floor(diff / 60000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return `${days} hari ${hours} jam lagi`;
+  if (hours > 0) return `${hours} jam ${minutes} menit lagi`;
+  return `${Math.max(1, minutes)} menit lagi`;
 }
 
 export const GENERATED_PROPERTY_GALLERY = [

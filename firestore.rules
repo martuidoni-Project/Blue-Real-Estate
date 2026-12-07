@@ -106,6 +106,64 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    function isValidTenantListing(data) {
+      return data.keys().hasAll([
+        'title', 'description', 'city', 'address', 'lat', 'lng', 'imageUrl',
+        'totalRooms', 'occupiedRooms', 'price7Days', 'price14Days', 'price30Days',
+        'status', 'ownerId', 'ownerName', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'title', 'description', 'city', 'address', 'lat', 'lng', 'imageUrl',
+        'totalRooms', 'occupiedRooms', 'price7Days', 'price14Days', 'price30Days',
+        'status', 'ownerId', 'ownerName', 'createdAt', 'updatedAt'
+      ])
+      && data.title is string && data.title.size() >= 5 && data.title.size() <= 140
+      && data.description is string && data.description.size() >= 10 && data.description.size() <= 2000
+      && data.city is string && data.city.size() >= 2 && data.city.size() <= 80
+      && data.address is string && data.address.size() >= 5 && data.address.size() <= 240
+      && (data.lat is int || data.lat is float) && data.lat >= -90 && data.lat <= 90
+      && (data.lng is int || data.lng is float) && data.lng >= -180 && data.lng <= 180
+      && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 500
+      && (data.totalRooms is int || data.totalRooms is float) && data.totalRooms >= 1 && data.totalRooms <= 500
+      && (data.occupiedRooms is int || data.occupiedRooms is float) && data.occupiedRooms >= 0 && data.occupiedRooms <= data.totalRooms
+      && (data.price7Days is int || data.price7Days is float) && data.price7Days > 0
+      && (data.price14Days is int || data.price14Days is float) && data.price14Days > 0
+      && (data.price30Days is int || data.price30Days is float) && data.price30Days > 0
+      && data.status in ['active', 'inactive']
+      && isValidId(data.ownerId)
+      && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidTenantBooking(data) {
+      return data.keys().hasAll([
+        'tenantId', 'tenantTitle', 'tenantImage', 'ownerId', 'ownerName',
+        'renterId', 'renterName', 'roomsCount', 'durationDays', 'totalPrice',
+        'status', 'startedAt', 'expiresAt', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'tenantId', 'tenantTitle', 'tenantImage', 'ownerId', 'ownerName',
+        'renterId', 'renterName', 'roomsCount', 'durationDays', 'totalPrice',
+        'status', 'startedAt', 'expiresAt', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.tenantId)
+      && data.tenantTitle is string && data.tenantTitle.size() >= 1 && data.tenantTitle.size() <= 140
+      && data.tenantImage is string && data.tenantImage.size() <= 500
+      && isValidId(data.ownerId)
+      && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100
+      && isValidId(data.renterId)
+      && data.renterName is string && data.renterName.size() >= 1 && data.renterName.size() <= 100
+      && (data.roomsCount is int || data.roomsCount is float) && data.roomsCount >= 1 && data.roomsCount <= 50
+      && data.durationDays in [7, 14, 30]
+      && (data.totalPrice is int || data.totalPrice is float) && data.totalPrice > 0
+      && data.status in ['active', 'expired', 'cancelled']
+      && data.startedAt is timestamp
+      && data.expiresAt is timestamp
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
     function isValidFavorite(data) {
       return data.keys().hasAll(['userId', 'propertyId', 'createdAt'])
         && data.keys().hasOnly(['userId', 'propertyId', 'createdAt'])
@@ -172,7 +230,7 @@ service cloud.firestore {
         && data.actorEmail is string && data.actorEmail.size() <= 150
         && isValidRole(data.actorRole)
         && data.action is string && data.action.size() >= 2 && data.action.size() <= 64
-        && data.targetType in ['property', 'user', 'chat', 'system']
+        && data.targetType in ['property', 'user', 'chat', 'tenant', 'system']
         && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
         && data.details is string && data.details.size() >= 1 && data.details.size() <= 500
         && data.createdAt is timestamp;
@@ -223,7 +281,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'city', 'updatedAt'])
             && incoming().role == existing().role
             && incoming().verificationStatus == existing().verificationStatus) ||
-          // Action: Visitor automatically upgrades to Property Owner (Pemilik Properti) when publishing a property
+          // Action: Visitor automatically upgrades to Property Owner (Pemilik Properti) when publishing a property or tenant
           (isOwnerUid(userId)
             && existing().role == 'visitor'
             && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
@@ -314,6 +372,101 @@ service cloud.firestore {
       allow delete: if isValidId(propertyId) && isAdmin();
     }
 
+    // 3b. Tenant / Sewa Kamar Listings Collection
+    match /tenantListings/{tenantId} {
+      allow get: if isValidId(tenantId) && (
+        existing().status == 'active' ||
+        isAdmin() ||
+        isOwnerUid(existing().ownerId)
+      );
+      allow list: if resource.data.status == 'active'
+        || isAdmin()
+        || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+
+      allow create: if isValidId(tenantId)
+        && isSignedIn()
+        && isValidTenantListing(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (incoming().ownerId == request.auth.uid && incoming().status == 'active')
+        );
+
+      allow update: if isValidId(tenantId)
+        && isSignedIn()
+        && isValidTenantListing(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwnerUid(existing().ownerId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'city', 'address', 'lat', 'lng', 'imageUrl',
+              'totalRooms', 'occupiedRooms', 'price7Days', 'price14Days', 'price30Days',
+              'status', 'updatedAt'
+            ]))
+        );
+
+      // Hard delete allowed for Administrator OR the Tenant's Owner
+      allow delete: if isValidId(tenantId) && (isAdmin() || isOwnerUid(existing().ownerId));
+    }
+
+    // 3c. Tenant Room Bookings Collection (7, 14, 30 days with automatic expiry)
+    match /tenantBookings/{bookingId} {
+      allow get: if isValidId(bookingId) && (
+        existing().status == 'active' ||
+        isAdmin() ||
+        isOwnerUid(existing().renterId) ||
+        isOwnerUid(existing().ownerId)
+      );
+      allow list: if resource.data.status == 'active'
+        || isAdmin()
+        || (isSignedIn() && (resource.data.renterId == request.auth.uid || resource.data.ownerId == request.auth.uid));
+
+      allow create: if isValidId(bookingId)
+        && isSignedIn()
+        && isValidTenantBooking(incoming())
+        && incoming().renterId == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().startedAt == request.time
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().expiresAt > request.time
+        && exists(/databases/$(database)/documents/tenantListings/$(incoming().tenantId))
+        && get(/databases/$(database)/documents/tenantListings/$(incoming().tenantId)).data.status == 'active'
+        && get(/databases/$(database)/documents/tenantListings/$(incoming().tenantId)).data.ownerId == incoming().ownerId;
+
+      allow update: if isValidId(bookingId)
+        && isSignedIn()
+        && isValidTenantBooking(incoming())
+        && incoming().tenantId == existing().tenantId
+        && incoming().ownerId == existing().ownerId
+        && incoming().renterId == existing().renterId
+        && incoming().startedAt == existing().startedAt
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          // Terminal state lock: expired or cancelled bookings cannot be altered by non-admins
+          (existing().status == 'active' && (
+            // Action: Auto-mark expired once expiration timestamp has passed
+            ((isOwnerUid(existing().renterId) || isOwnerUid(existing().ownerId))
+              && existing().expiresAt <= request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              && incoming().status == 'expired') ||
+            // Action: Renter checks out / owner vacates early
+            ((isOwnerUid(existing().renterId) || isOwnerUid(existing().ownerId))
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              && incoming().status == 'cancelled')
+          ))
+        );
+
+      // Hard delete allowed for Administrator OR the Tenant's Owner (cascade cleanup)
+      allow delete: if isValidId(bookingId) && (isAdmin() || isOwnerUid(existing().ownerId));
+    }
+
     // 4. Chats Collection (Real-time direct chat between Visitor and Property Owner without Admin approval)
     match /chats/{chatId} {
       allow get: if isValidId(chatId) && isSignedIn() && (
@@ -337,7 +490,10 @@ service cloud.firestore {
         && incoming().status == 'open'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && exists(/databases/$(database)/documents/properties/$(incoming().propertyId));
+        && (
+          exists(/databases/$(database)/documents/properties/$(incoming().propertyId)) ||
+          exists(/databases/$(database)/documents/tenantListings/$(incoming().propertyId))
+        );
 
       allow update: if isValidId(chatId)
         && isSignedIn()
@@ -357,8 +513,13 @@ service cloud.firestore {
           )
         );
 
-      // Hard delete restricted strictly to Administrator
-      allow delete: if isValidId(chatId) && isAdmin();
+      // Hard delete allowed for Administrator OR Tenant Owner cleaning up Tenant-scoped chats
+      allow delete: if isValidId(chatId) && (
+        isAdmin() ||
+        (isSignedIn()
+          && existing().ownerId == request.auth.uid
+          && exists(/databases/$(database)/documents/tenantListings/$(existing().propertyId)))
+      );
 
       // Messages Subcollection (Master Gate Pattern: Visitor, Property Owner, or Admin)
       match /messages/{messageId} {
@@ -389,7 +550,12 @@ service cloud.firestore {
           );
 
         allow update: if false;
-        allow delete: if isValidId(chatId) && isValidId(messageId) && isAdmin();
+        allow delete: if isValidId(chatId) && isValidId(messageId) && (
+          isAdmin() ||
+          (isSignedIn()
+            && get(/databases/$(database)/documents/chats/$(chatId)).data.ownerId == request.auth.uid
+            && exists(/databases/$(database)/documents/tenantListings/$(get(/databases/$(database)/documents/chats/$(chatId)).data.propertyId)))
+        );
       }
     }
 
