@@ -98,7 +98,7 @@ export function PropertyDetailModal({
                 className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 <MessageSquare className="w-4 h-4" />
-                Tanya Agen Langsung
+                Tanya Pemilik Properti
               </button>
             </div>
           </div>
@@ -142,23 +142,23 @@ export function PropertyDetailModal({
             <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">{property.description}</p>
           </div>
 
-          {/* Agent & Verified Owner Attribution */}
+          {/* Verified Owner Attribution */}
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
               <div className="w-12 h-12 rounded-full overflow-hidden border border-slate-200 bg-white shrink-0">
                 <PropertyImage
                   src={LEAD_AGENT_PHOTO}
-                  alt={property.agentName}
+                  alt={property.ownerName}
                   className="w-full h-full object-cover"
                 />
               </div>
               <div>
                 <div className="flex items-center gap-1.5 text-xs text-blue-700 font-medium">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Penanggung Jawab Iklan</span>
+                  <span>Pemilik Properti</span>
                 </div>
-                <div className="text-sm font-bold text-slate-900">{property.agentName}</div>
-                <div className="text-xs text-slate-500">Dipasarkan oleh: {property.ownerName}</div>
+                <div className="text-sm font-bold text-slate-900">{property.ownerName}</div>
+                <div className="text-xs text-slate-500">Transaksi langsung melalui Panel Chat real-time</div>
               </div>
             </div>
             <button
@@ -166,7 +166,7 @@ export function PropertyDetailModal({
               onClick={() => onStartChat(property)}
               className="px-4 py-2 text-xs font-semibold text-blue-700 bg-white border border-blue-200 hover:bg-blue-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              Mulai Konsultasi Chat
+              Chat Pemilik Langsung
             </button>
           </div>
         </div>

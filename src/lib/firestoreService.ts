@@ -105,7 +105,11 @@ export async function ensureUserProfile(firebaseUser: User): Promise<UserProfile
   try {
     const userSnap = await getDoc(doc(db, 'users', uid));
     if (userSnap.exists()) {
-      return userSnap.data() as UserProfile;
+      const existingData = userSnap.data() as Omit<UserProfile, 'role'> & { role: string };
+      if (existingData.role === 'agent') {
+        return { ...existingData, role: 'owner' } as UserProfile;
+      }
+      return existingData as UserProfile;
     }
 
     const isRootAdmin = firebaseUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
@@ -171,121 +175,6 @@ export async function getUserPrivateInfo(uid: string): Promise<UserPrivateInfo |
   }
 }
 
-export async function submitAccountVerification(params: {
-  user: UserProfile;
-  email: string;
-  phone: string;
-  idNumber: string;
-  address: string;
-  city: string;
-  requestAgentRole?: boolean;
-  agencyLicense?: string;
-}): Promise<void> {
-  const { user } = params;
-  const cleanPhone = clampString(params.phone, FIELD_LIMITS.PHONE_MAX);
-  const cleanId = clampString(params.idNumber, FIELD_LIMITS.ID_NUMBER_MAX);
-  const cleanAddress = clampString(params.address, FIELD_LIMITS.ADDRESS_MAX);
-  const cleanCity = clampString(params.city, FIELD_LIMITS.CITY_MAX);
-
-  if (cleanPhone.length < FIELD_LIMITS.PHONE_MIN) {
-    throw new Error('Nomor telepon minimal 6 karakter.');
-  }
-  if (cleanId.length < FIELD_LIMITS.ID_NUMBER_MIN) {
-    throw new Error('Nomor identitas (KTP/Paspor) minimal 8 karakter.');
-  }
-
-  const batch = writeBatch(db);
-  const privateRef = doc(db, 'users', user.uid, 'private', 'info');
-  const userRef = doc(db, 'users', user.uid);
-
-  batch.set(
-    privateRef,
-    {
-      uid: user.uid,
-      email: clampString(params.email, 150),
-      phone: cleanPhone,
-      idNumber: cleanId,
-      address: cleanAddress,
-      verificationNote: params.requestAgentRole
-        ? 'Terverifikasi sebagai Pemilik; mengajukan verifikasi Agen Properti.'
-        : 'Terverifikasi otomatis melalui form identitas KYC.',
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true }
-  );
-
-  if (user.role === 'visitor') {
-    batch.update(userRef, {
-      role: 'owner',
-      verificationStatus: 'verified',
-      city: cleanCity,
-      requestedRole: params.requestAgentRole ? 'agent' : 'none',
-      updatedAt: serverTimestamp(),
-    });
-  } else {
-    batch.update(userRef, {
-      city: cleanCity,
-      requestedRole: params.requestAgentRole ? 'agent' : user.requestedRole || 'none',
-      agencyLicense: clampString(params.agencyLicense || user.agencyLicense || '', 64),
-      updatedAt: serverTimestamp(),
-    });
-  }
-
-  try {
-    await batch.commit();
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
-  }
-
-  await writeAuditLog({
-    actorId: user.uid,
-    actorName: user.displayName,
-    actorEmail: params.email,
-    actorRole: user.role === 'visitor' ? 'owner' : user.role,
-    action: 'ACCOUNT_VERIFIED',
-    targetType: 'user',
-    targetId: user.uid,
-    details: `Akun terverifikasi untuk wilayah ${cleanCity}. Akses pemasaran properti langsung diaktifkan.`,
-  });
-
-  await sendRealtimeNotification({
-    recipientId: user.uid,
-    senderId: user.uid,
-    title: 'Akun Berhasil Terverifikasi',
-    message: 'Identitas Anda telah terverifikasi. Anda kini dapat memasarkan properti secara langsung di Blue Real Estate.',
-    category: 'verification',
-  });
-}
-
-export async function requestAgentUpgrade(params: {
-  user: UserProfile;
-  email: string;
-  agencyLicense: string;
-  city: string;
-}): Promise<void> {
-  const path = `users/${params.user.uid}`;
-  try {
-    await updateDoc(doc(db, 'users', params.user.uid), {
-      requestedRole: 'agent',
-      agencyLicense: clampString(params.agencyLicense, 64),
-      city: clampString(params.city, FIELD_LIMITS.CITY_MAX),
-      updatedAt: serverTimestamp(),
-    });
-    await writeAuditLog({
-      actorId: params.user.uid,
-      actorName: params.user.displayName,
-      actorEmail: params.email,
-      actorRole: params.user.role,
-      action: 'AGENT_UPGRADE_REQUESTED',
-      targetType: 'user',
-      targetId: params.user.uid,
-      details: `Mengajukan kenaikan peran menjadi Agen Properti (Lisensi: ${clampString(params.agencyLicense, 64) || '-'}).`,
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
-  }
-}
-
 export async function createPropertyListing(params: {
   user: UserProfile;
   email: string;
@@ -303,9 +192,7 @@ export async function createPropertyListing(params: {
   landArea: number;
   buildingArea: number;
   imageUrl: string;
-  agentId: string;
-  agentName: string;
-}): Promise<string> {
+}): Promise<{ propertyId: string; promotedToOwner: boolean }> {
   const path = 'properties';
   const cleanTitle = clampString(params.title, FIELD_LIMITS.TITLE_MAX);
   const cleanDesc = clampString(params.description, FIELD_LIMITS.DESCRIPTION_MAX);
@@ -327,8 +214,14 @@ export async function createPropertyListing(params: {
     throw new Error(parsedImage.error || 'Format BBCode / URL foto properti tidak valid.');
   }
 
+  const shouldPromote = params.user.role === 'visitor';
+  const effectiveRole: UserRole = shouldPromote ? 'owner' : params.user.role;
+
   try {
-    const docRef = await addDoc(collection(db, path), {
+    const propRef = doc(collection(db, path));
+    const batch = writeBatch(db);
+
+    batch.set(propRef, {
       title: cleanTitle,
       description: cleanDesc,
       price: Math.round(params.price),
@@ -346,22 +239,33 @@ export async function createPropertyListing(params: {
       imageUrl: clampString(parsedImage.url, FIELD_LIMITS.IMAGE_URL_MAX),
       ownerId: params.user.uid,
       ownerName: clampString(params.user.displayName, FIELD_LIMITS.DISPLAY_NAME_MAX),
-      agentId: params.agentId || params.user.uid,
-      agentName: clampString(params.agentName || params.user.displayName, FIELD_LIMITS.DISPLAY_NAME_MAX),
+      agentId: params.user.uid,
+      agentName: clampString(params.user.displayName, FIELD_LIMITS.DISPLAY_NAME_MAX),
       featured: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
 
+    if (shouldPromote) {
+      batch.update(doc(db, 'users', params.user.uid), {
+        role: 'owner',
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+
     await writeAuditLog({
       actorId: params.user.uid,
       actorName: params.user.displayName,
       actorEmail: params.email,
-      actorRole: params.user.role,
+      actorRole: effectiveRole,
       action: 'PROPERTY_CREATED',
       targetType: 'property',
-      targetId: docRef.id,
-      details: `Menerbitkan iklan langsung "${cleanTitle}" (${
+      targetId: propRef.id,
+      details: `${
+        shouldPromote ? 'Visitor otomatis menjadi Pemilik Properti & menerbitkan' : 'Menerbitkan'
+      } iklan "${cleanTitle}" (${
         params.listingType === 'sale' ? 'Dijual' : 'Disewa'
       } $${Math.round(params.price).toLocaleString('en-US')}) di ${cleanCity}.`,
     });
@@ -369,24 +273,17 @@ export async function createPropertyListing(params: {
     await sendRealtimeNotification({
       recipientId: params.user.uid,
       senderId: params.user.uid,
-      title: 'Iklan Properti Tayang',
-      message: `Properti "${cleanTitle}" kini aktif dan dapat dicari melalui peta interaktif.`,
+      title: shouldPromote
+        ? 'Peran Aktif: Pemilik Properti'
+        : 'Iklan Properti Tayang',
+      message: shouldPromote
+        ? `Properti "${cleanTitle}" kini tayang dan peran Anda otomatis menjadi Pemilik Properti.`
+        : `Properti "${cleanTitle}" kini aktif dan dapat dicari melalui peta interaktif.`,
       category: 'status',
-      propertyId: docRef.id,
+      propertyId: propRef.id,
     });
 
-    if (params.agentId && params.agentId !== params.user.uid) {
-      await sendRealtimeNotification({
-        recipientId: params.agentId,
-        senderId: params.user.uid,
-        title: 'Penugasan Properti Baru',
-        message: `Anda ditunjuk sebagai agen pendamping untuk "${cleanTitle}" (${cleanCity}).`,
-        category: 'status',
-        propertyId: docRef.id,
-      });
-    }
-
-    return docRef.id;
+    return { propertyId: propRef.id, promotedToOwner: shouldPromote };
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
@@ -817,32 +714,26 @@ export async function getOrCreateChatThread(params: {
   const task = (async (): Promise<ChatThread> => {
     const chatRef = doc(db, 'chats', deterministicId);
     try {
-      // 1. Check deterministic chat thread first
-      const snap = await getDoc(chatRef);
-      if (snap.exists()) {
-        return { id: snap.id, ...(snap.data() as Omit<ChatThread, 'id'>) };
-      }
-
-      // 2. Fallback check for any existing thread between this visitor and property
+      // 1. Query existing threads by this visitor first (safe when thread does not exist yet)
       const existingByVisitor = await getDocs(
-        query(collection(db, 'chats'), where('visitorId', '==', params.visitor.uid), limit(50))
+        query(collection(db, 'chats'), where('visitorId', '==', params.visitor.uid), limit(100))
       );
       const matchedDoc = existingByVisitor.docs.find(
-        (d) => (d.data() as Omit<ChatThread, 'id'>).propertyId === params.property.id
+        (d) => d.id === deterministicId || (d.data() as Omit<ChatThread, 'id'>).propertyId === params.property.id
       );
       if (matchedDoc) {
         return { id: matchedDoc.id, ...(matchedDoc.data() as Omit<ChatThread, 'id'>) };
       }
 
-      // 3. Create once if no previous thread exists
+      // 2. Create once if no previous thread exists (Visitor <-> Pemilik Properti realtime chat)
       await setDoc(chatRef, {
         propertyId: params.property.id,
         propertyTitle: clampString(params.property.title, FIELD_LIMITS.TITLE_MAX),
         propertyImage: clampString(params.property.imageUrl, FIELD_LIMITS.IMAGE_URL_MAX),
         visitorId: params.visitor.uid,
         visitorName: clampString(params.visitor.displayName, FIELD_LIMITS.DISPLAY_NAME_MAX),
-        agentId: params.property.agentId,
-        agentName: clampString(params.property.agentName, FIELD_LIMITS.DISPLAY_NAME_MAX),
+        agentId: params.property.ownerId || params.property.agentId,
+        agentName: clampString(params.property.ownerName || params.property.agentName, FIELD_LIMITS.DISPLAY_NAME_MAX),
         ownerId: params.property.ownerId,
         status: 'open',
         lastMessage: 'Memulai konsultasi properti...',
@@ -907,7 +798,7 @@ export async function sendChatMessage(params: {
 
     const recipientId =
       params.sender.uid === params.thread.visitorId
-        ? params.thread.agentId
+        ? params.thread.ownerId || params.thread.agentId
         : params.thread.visitorId;
 
     if (recipientId && recipientId !== params.sender.uid) {

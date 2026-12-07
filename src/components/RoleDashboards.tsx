@@ -51,10 +51,10 @@ import {
   FIELD_LIMITS,
   formatUSD,
   formatTimestamp,
+  getRoleLabel,
   PROPERTY_TYPE_LABELS,
   type PropertyListing,
   type PropertyStatus,
-  ROLE_LABELS,
   STATUS_LABELS,
   type StorageStats,
   type UserPrivateInfo,
@@ -98,8 +98,6 @@ export function RoleDashboards({
   const defaultSection: DashboardSection =
     user.role === 'admin'
       ? 'admin-properties'
-      : user.role === 'agent'
-      ? 'chat-inbox'
       : user.role === 'owner'
       ? 'my-properties'
       : 'overview';
@@ -140,8 +138,6 @@ export function RoleDashboards({
     setSection(
       user.role === 'admin'
         ? 'admin-properties'
-        : user.role === 'agent'
-        ? 'chat-inbox'
         : user.role === 'owner'
         ? 'my-properties'
         : 'overview'
@@ -170,9 +166,9 @@ export function RoleDashboards({
     return unsub;
   }, [user.uid]);
 
-  // 2. Chat Threads listener (Admin & Agent see ALL chat panels; regular users see chats as buyer or seller)
+  // 2. Chat Threads listener (Admin sees ALL chat panels; Visitor & Pemilik Properti see chats as buyer or seller)
   useEffect(() => {
-    const canMonitorAll = user.role === 'admin' || user.role === 'agent';
+    const canMonitorAll = user.role === 'admin';
 
     if (canMonitorAll) {
       const q = query(collection(db, 'chats'), orderBy('updatedAt', 'desc'), limit(50));
@@ -255,9 +251,9 @@ export function RoleDashboards({
     return unsub;
   }, [selectedChatId]);
 
-  // 4. Admin & Agent Monitoring Listeners (All properties & All Audit/Transaction Logs)
+  // 4. Admin Monitoring Listeners (All properties & All Audit/Transaction Logs)
   useEffect(() => {
-    if (user.role !== 'admin' && user.role !== 'agent') return;
+    if (user.role !== 'admin') return;
 
     const unsubProps = onSnapshot(
       query(collection(db, 'properties'), orderBy('createdAt', 'desc'), limit(80)),
@@ -304,9 +300,9 @@ export function RoleDashboards({
     };
   }, [user.role]);
 
-  // Personal Audit Logs for regular users
+  // Personal Audit Logs for Visitor & Pemilik Properti
   useEffect(() => {
-    if (user.role === 'admin' || user.role === 'agent') return;
+    if (user.role === 'admin') return;
     const q = query(
       collection(db, 'auditLogs'),
       where('actorId', '==', user.uid),
@@ -350,9 +346,9 @@ export function RoleDashboards({
     { id: 'notifications', label: 'Notifikasi Real-Time', icon: Bell, visible: true },
     {
       id: 'admin-properties',
-      label: user.role === 'admin' ? 'Moderasi & Hard Delete' : 'Pemantauan Transaksi',
-      icon: user.role === 'admin' ? Trash2 : Building2,
-      visible: user.role === 'admin' || user.role === 'agent',
+      label: 'Moderasi & Hard Delete',
+      icon: Trash2,
+      visible: user.role === 'admin',
     },
     {
       id: 'admin-users',
@@ -362,10 +358,7 @@ export function RoleDashboards({
     },
     {
       id: 'admin-audit',
-      label:
-        user.role === 'admin' || user.role === 'agent'
-          ? 'Aktivitas & Log Audit'
-          : 'Riwayat Aktivitas Saya',
+      label: user.role === 'admin' ? 'Aktivitas & Log Audit' : 'Riwayat Aktivitas Saya',
       icon: Activity,
       visible: true,
     },
@@ -544,11 +537,11 @@ export function RoleDashboards({
           <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
             <div className="pb-4 border-b border-slate-200">
               <div className="text-xs text-slate-500 mb-0.5">
-                Dasbor {ROLE_LABELS[user.role]}
+                Dasbor {getRoleLabel(user.role)}
               </div>
               <div className="text-base font-bold text-slate-900 truncate">{user.displayName}</div>
               <div className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
-                <span>{user.verificationStatus === 'verified' ? 'Terverifikasi' : 'Belum Verifikasi'}</span>
+                <span>{user.verificationStatus === 'verified' ? 'Terverifikasi' : 'Akses Aktif'}</span>
                 <span aria-hidden="true">·</span>
                 <span>{user.city || 'San Andreas'}</span>
               </div>
@@ -612,7 +605,7 @@ export function RoleDashboards({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200">
                 <div>
                   <h2 className="text-xl font-bold text-slate-900">
-                    Workspace {ROLE_LABELS[user.role]}
+                    Workspace {getRoleLabel(user.role)}
                   </h2>
                   <p className="text-sm text-slate-600 mt-0.5">
                     Ringkasan akun, iklan properti Anda, serta akses pesan dan notifikasi real-time.
@@ -630,7 +623,7 @@ export function RoleDashboards({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
                   <div className="text-xs text-slate-500">Peran Aktif</div>
-                  <div className="text-base font-bold text-slate-900 mt-1">{ROLE_LABELS[user.role]}</div>
+                  <div className="text-base font-bold text-slate-900 mt-1">{getRoleLabel(user.role)}</div>
                 </div>
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
                   <div className="text-xs text-slate-500">Iklan Saya</div>
@@ -649,24 +642,26 @@ export function RoleDashboards({
               <div className="p-5 rounded-xl bg-blue-50/70 border border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
-                    {user.role === 'agent' || user.role === 'admin'
-                      ? 'Akses Pemantauan Chat & Transaksi Aktif'
-                      : 'Pemasaran Properti Terbuka Untuk Semua Pengguna'}
+                    {user.role === 'admin'
+                      ? 'Kontrol Penuh Administrator & Pengawasan Transaksi'
+                      : user.role === 'owner'
+                      ? 'Status Aktif: Pemilik Properti'
+                      : 'Pasang Iklan Otomatis Menjadi Pemilik Properti'}
                   </h3>
                   <p className="text-xs text-slate-600 mt-1 max-w-xl">
-                    {user.role === 'agent' || user.role === 'admin'
-                      ? 'Sebagai pengawas platform, Anda dapat memantau seluruh percakapan di Panel Chat Properti serta melacak aktivitas transaksi secara langsung.'
-                      : 'Anda dapat langsung memasarkan properti di peta GTA San Andreas tanpa menunggu persetujuan Admin atau Agen. Admin dan Agen memantau chat serta transaksi demi kenyamanan bersama.'}
+                    {user.role === 'admin'
+                      ? 'Anda dapat memantau seluruh panel chat, aktivitas transaksi, mengelola 3 peran pengguna (Visitor, Pemilik Properti, Admin), dan melakukan Hard Delete.'
+                      : 'Visitor dan Pemilik Properti dapat langsung bertransaksi secara real-time di Panel Chat tanpa izin Admin. Memasang iklan otomatis mengubah peran Visitor menjadi Pemilik Properti.'}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() =>
-                    setSection(user.role === 'agent' || user.role === 'admin' ? 'admin-properties' : 'my-properties')
+                    setSection(user.role === 'admin' ? 'admin-properties' : 'chat-inbox')
                   }
                   className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
-                  {user.role === 'agent' || user.role === 'admin' ? 'Pantau Transaksi' : 'Kelola Properti Saya'}
+                  {user.role === 'admin' ? 'Kelola Moderasi' : 'Buka Panel Chat'}
                 </button>
               </div>
             </div>
@@ -713,7 +708,7 @@ export function RoleDashboards({
                             onClick={() => onOpenChat(prop)}
                             className="flex-1 px-3 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg"
                           >
-                            Chat Agen
+                            Chat Pemilik
                           </button>
                         </div>
                       </div>
@@ -733,7 +728,7 @@ export function RoleDashboards({
                     Iklan Properti Milik Saya
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Terbitkan properti secara langsung tanpa persetujuan Admin/Agen; perubahan status tercatat di Log Transaksi.
+                    Saat Visitor memasang iklan, peran otomatis menjadi Pemilik Properti tanpa persetujuan Admin.
                   </p>
                 </div>
                 <button
@@ -850,16 +845,16 @@ export function RoleDashboards({
             </div>
           )}
 
-          {/* CHAT INBOX SECTION (Visitor, Owner, Agent, Admin) */}
+          {/* CHAT INBOX SECTION (Visitor, Pemilik Properti, Admin) */}
           {section === 'chat-inbox' && (
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
               <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
                 <div>
-                  <h2 className="text-lg font-bold text-slate-900">Panel Chat Konsultasi Properti</h2>
+                  <h2 className="text-lg font-bold text-slate-900">Panel Chat Transaksi Properti</h2>
                   <p className="text-xs text-slate-500">
-                    {user.role === 'admin' || user.role === 'agent'
-                      ? 'Mode Pengawasan Penuh: Admin dan Agen dapat melihat seluruh isi panel chat transaksi yang berlangsung.'
-                      : 'Percakapan langsung real-time antara pembeli dan penjual/agen properti.'}
+                    {user.role === 'admin'
+                      ? 'Mode Pengawasan Admin: Dapat memantau seluruh percakapan dan melakukan Hard Delete.'
+                      : 'Transaksi real-time langsung antara Visitor dan Pemilik Properti tanpa izin Admin.'}
                   </p>
                 </div>
                 <span className="text-xs font-mono tabular-nums text-slate-500">{chatThreads.length} percakapan</span>
@@ -867,7 +862,7 @@ export function RoleDashboards({
 
               {chatThreads.length === 0 ? (
                 <div className="p-12 text-center text-sm text-slate-500">
-                  Belum ada percakapan aktif. Klik tombol "Tanya Agen" pada salah satu properti untuk memulai chat.
+                  Belum ada percakapan aktif. Klik tombol "Tanya Pemilik" pada salah satu properti untuk memulai chat.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-12 md:min-h-[440px]">
@@ -887,7 +882,7 @@ export function RoleDashboards({
                             className="flex-1 min-w-0 text-left"
                           >
                             <div className="text-xs text-blue-700 font-medium truncate">
-                              {t.visitorName} · Agen: {t.agentName}
+                              Visitor: {t.visitorName} · Pemilik: {t.agentName}
                             </div>
                             <div className="text-sm font-bold text-slate-900 truncate mt-0.5">
                               {t.propertyTitle}
@@ -919,7 +914,7 @@ export function RoleDashboards({
                               {selectedThread.propertyTitle}
                             </div>
                             <div className="text-xs text-slate-500 truncate">
-                              Pengunjung: {selectedThread.visitorName} · Agen: {selectedThread.agentName}
+                              Visitor: {selectedThread.visitorName} · Pemilik Properti: {selectedThread.agentName}
                             </div>
                           </div>
                           {user.role === 'admin' && (
@@ -940,7 +935,7 @@ export function RoleDashboards({
                               <div key={m.id} className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
                                 <div className="flex items-center gap-2 mb-0.5">
                                   <span className="text-[11px] text-slate-500">
-                                    {m.senderName} ({ROLE_LABELS[m.senderRole]})
+                                    {m.senderName} ({getRoleLabel(m.senderRole)})
                                   </span>
                                   {user.role === 'admin' && (
                                     <button
@@ -968,36 +963,27 @@ export function RoleDashboards({
                             );
                           })}
                         </div>
-                        {user.role === 'admin' ||
-                        selectedThread.visitorId === user.uid ||
-                        selectedThread.agentId === user.uid ||
-                        selectedThread.ownerId === user.uid ? (
-                          <form
-                            onSubmit={handleSendInboxMessage}
-                            className="p-3 bg-white border-t border-slate-200 flex items-center gap-2"
+                        <form
+                          onSubmit={handleSendInboxMessage}
+                          className="p-3 bg-white border-t border-slate-200 flex items-center gap-2"
+                        >
+                          <input
+                            type="text"
+                            value={chatDraft}
+                            onChange={(e) => setChatDraft(e.target.value)}
+                            maxLength={FIELD_LIMITS.CHAT_MESSAGE_MAX}
+                            placeholder="Ketik balasan real-time..."
+                            className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                          />
+                          <button
+                            type="submit"
+                            disabled={!chatDraft.trim()}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-lg"
                           >
-                            <input
-                              type="text"
-                              value={chatDraft}
-                              onChange={(e) => setChatDraft(e.target.value)}
-                              maxLength={FIELD_LIMITS.CHAT_MESSAGE_MAX}
-                              placeholder="Ketik balasan Anda..."
-                              className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
-                            />
-                            <button
-                              type="submit"
-                              disabled={!chatDraft.trim()}
-                              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-lg"
-                            >
-                              <Send className="w-3.5 h-3.5" />
-                              Kirim
-                            </button>
-                          </form>
-                        ) : (
-                          <div className="px-4 py-3 bg-slate-100 border-t border-slate-200 text-xs text-slate-600">
-                            Mode Pemantauan Agen (Hanya Baca) — Anda sedang melihat isi panel chat yang berlangsung antara penjual dan calon pembeli.
-                          </div>
-                        )}
+                            <Send className="w-3.5 h-3.5" />
+                            Kirim
+                          </button>
+                        </form>
                       </>
                     ) : (
                       <div className="flex-1 flex items-center justify-center text-sm text-slate-500">
@@ -1064,110 +1050,74 @@ export function RoleDashboards({
             </div>
           )}
 
-          {/* ADMIN & AGENT: PEMANTAUAN TRANSAKSI, MODERASI & HARD DELETE */}
-          {section === 'admin-properties' && (user.role === 'admin' || user.role === 'agent') && (
+          {/* ADMIN: MODERASI & HARD DELETE */}
+          {section === 'admin-properties' && user.role === 'admin' && (
             <div className="space-y-5">
-              {/* Storage & Maintenance Console (Admin Only) */}
-              {user.role === 'admin' ? (
-                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
-                    <div className="flex items-center gap-2.5">
-                      <Database className="w-5 h-5 text-blue-700" />
-                      <div>
-                        <h2 className="text-lg font-bold text-slate-900">
-                          Kapasitas Firebase & Hard Delete Administrator
-                        </h2>
-                        <p className="text-xs text-slate-500">
-                          Pantau jumlah dokumen aktif serta bersihkan data permanen agar Firebase tidak penuh.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleSeedCatalog}
-                        disabled={seeding}
-                        className="px-3.5 py-2 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg whitespace-nowrap"
-                      >
-                        {seeding ? 'Memuat...' : 'Inisialisasi 5 Properti Awal'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handlePurgeNotifications}
-                        className="px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg whitespace-nowrap"
-                      >
-                        Bersihkan Notifikasi Terbaca
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setHardDeleteAuditTarget('ALL')}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg whitespace-nowrap"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        Hard Delete Log Audit
-                      </button>
+              <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
+                  <div className="flex items-center gap-2.5">
+                    <Database className="w-5 h-5 text-blue-700" />
+                    <div>
+                      <h2 className="text-lg font-bold text-slate-900">
+                        Kapasitas Firebase & Hard Delete Administrator
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        Pantau jumlah dokumen aktif serta bersihkan data permanen agar Firebase tidak penuh.
+                      </p>
                     </div>
                   </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSeedCatalog}
+                      disabled={seeding}
+                      className="px-3.5 py-2 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg whitespace-nowrap"
+                    >
+                      {seeding ? 'Memuat...' : 'Inisialisasi 5 Properti Awal'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handlePurgeNotifications}
+                      className="px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg whitespace-nowrap"
+                    >
+                      Bersihkan Notifikasi Terbaca
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHardDeleteAuditTarget('ALL')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Hard Delete Log Audit
+                    </button>
+                  </div>
+                </div>
 
-                  {storageStats && (
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                        <div className="text-xs text-slate-500">Properti</div>
-                        <div className="text-lg font-bold font-mono tabular-nums text-slate-900">{storageStats.properties}</div>
-                      </div>
-                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                        <div className="text-xs text-slate-500">Pengguna</div>
-                        <div className="text-lg font-bold font-mono tabular-nums text-slate-900">{storageStats.users}</div>
-                      </div>
-                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                        <div className="text-xs text-slate-500">Thread Chat</div>
-                        <div className="text-lg font-bold font-mono tabular-nums text-slate-900">{storageStats.chats}</div>
-                      </div>
-                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                        <div className="text-xs text-slate-500">Notifikasi</div>
-                        <div className="text-lg font-bold font-mono tabular-nums text-slate-900">{storageStats.notifications}</div>
-                      </div>
-                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                        <div className="text-xs text-slate-500">Log Audit</div>
-                        <div className="text-lg font-bold font-mono tabular-nums text-slate-900">{storageStats.auditLogs}</div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-                  <div className="pb-3 border-b border-slate-200">
-                    <h2 className="text-lg font-bold text-slate-900">
-                      Pemantauan Transaksi & Iklan Berlangsung (Agen)
-                    </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Pantau seluruh properti yang dipasarkan pengguna serta perkembangan status transaksi secara real-time.
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {storageStats && (
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                     <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                      <div className="text-xs text-slate-500">Total Properti</div>
-                      <div className="text-lg font-bold font-mono tabular-nums text-slate-900">{adminProperties.length}</div>
+                      <div className="text-xs text-slate-500">Properti</div>
+                      <div className="text-lg font-bold font-mono tabular-nums text-slate-900">{storageStats.properties}</div>
                     </div>
                     <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                      <div className="text-xs text-slate-500">Tayang Aktif</div>
-                      <div className="text-lg font-bold font-mono tabular-nums text-emerald-700">
-                        {adminProperties.filter((p) => p.status === 'active').length}
-                      </div>
+                      <div className="text-xs text-slate-500">Pengguna</div>
+                      <div className="text-lg font-bold font-mono tabular-nums text-slate-900">{storageStats.users}</div>
                     </div>
                     <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                      <div className="text-xs text-slate-500">Terjual / Tersewa</div>
-                      <div className="text-lg font-bold font-mono tabular-nums text-blue-700">
-                        {adminProperties.filter((p) => p.status === 'sold' || p.status === 'rented').length}
-                      </div>
+                      <div className="text-xs text-slate-500">Thread Chat</div>
+                      <div className="text-lg font-bold font-mono tabular-nums text-slate-900">{storageStats.chats}</div>
                     </div>
                     <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                      <div className="text-xs text-slate-500">Panel Chat Aktif</div>
-                      <div className="text-lg font-bold font-mono tabular-nums text-slate-900">{chatThreads.length}</div>
+                      <div className="text-xs text-slate-500">Notifikasi</div>
+                      <div className="text-lg font-bold font-mono tabular-nums text-slate-900">{storageStats.notifications}</div>
+                    </div>
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                      <div className="text-xs text-slate-500">Log Audit</div>
+                      <div className="text-lg font-bold font-mono tabular-nums text-slate-900">{storageStats.auditLogs}</div>
                     </div>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
 
               {/* All Properties & Transactions Table */}
               <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
@@ -1183,89 +1133,66 @@ export function RoleDashboards({
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="border-b border-slate-200 text-xs text-slate-500">
-                          <th className="py-2.5 pr-4 font-semibold">Properti & Penjual</th>
+                          <th className="py-2.5 pr-4 font-semibold">Properti & Pemilik</th>
                           <th className="py-2.5 px-3 font-semibold text-right">Harga</th>
                           <th className="py-2.5 px-3 font-semibold">Status Transaksi</th>
-                          <th className="py-2.5 pl-3 font-semibold text-right">
-                            {user.role === 'admin' ? 'Kontrol Admin' : 'Aksi'}
-                          </th>
+                          <th className="py-2.5 pl-3 font-semibold text-right">Kontrol Admin</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-sm">
-                        {adminProperties.map((prop) => {
-                          const canMutateStatus =
-                            user.role === 'admin' ||
-                            (prop.agentId === user.uid && prop.status !== 'sold' && prop.status !== 'rented');
-                          return (
-                            <tr key={prop.id} className="hover:bg-slate-50/70">
-                              <td className="py-3 pr-4">
-                                <div className="font-semibold text-slate-900 line-clamp-1">{prop.title}</div>
-                                <div className="text-xs text-slate-500">
-                                  Penjual: {prop.ownerName} · Pendamping: {prop.agentName} · {prop.city}
-                                </div>
-                              </td>
-                              <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
-                                {formatUSD(prop.price, prop.listingType)}
-                              </td>
-                              <td className="py-3 px-3 whitespace-nowrap">
-                                {canMutateStatus ? (
-                                  <select
-                                    aria-label={`Status ${prop.title}`}
-                                    value={prop.status}
-                                    onChange={(e) =>
-                                      void updatePropertyStatus({
-                                        property: prop,
-                                        newStatus: e.target.value as PropertyStatus,
-                                        actor: user,
-                                        actorEmail: userEmail,
-                                      }).then(() =>
-                                        setActionMessage(`Status "${prop.title}" diperbarui dan notifikasi real-time dikirim ke pemilik.`)
-                                      )
-                                    }
-                                    className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-md bg-white"
-                                  >
-                                    <option value="active">Tayang Aktif</option>
-                                    <option value="pending">Menunggu Tinjauan</option>
-                                    <option value="sold">Terjual</option>
-                                    <option value="rented">Tersewa</option>
-                                    <option value="rejected">Ditolak</option>
-                                  </select>
-                                ) : (
-                                  <span
-                                    className={`text-xs font-semibold ${
-                                      prop.status === 'active'
-                                        ? 'text-emerald-700'
-                                        : prop.status === 'rejected'
-                                        ? 'text-red-700'
-                                        : 'text-amber-700'
-                                    }`}
-                                  >
-                                    {STATUS_LABELS[prop.status]}
-                                  </span>
-                                )}
-                              </td>
-                              <td className="py-3 pl-3 text-right whitespace-nowrap space-x-2">
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenDetail(prop)}
-                                  className="px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-100"
-                                >
-                                  Detail
-                                </button>
-                                {user.role === 'admin' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setHardDeleteTarget(prop)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-md"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                    Hard Delete
-                                  </button>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
+                        {adminProperties.map((prop) => (
+                          <tr key={prop.id} className="hover:bg-slate-50/70">
+                            <td className="py-3 pr-4">
+                              <div className="font-semibold text-slate-900 line-clamp-1">{prop.title}</div>
+                              <div className="text-xs text-slate-500">
+                                Pemilik: {prop.ownerName} · {prop.city}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
+                              {formatUSD(prop.price, prop.listingType)}
+                            </td>
+                            <td className="py-3 px-3 whitespace-nowrap">
+                              <select
+                                aria-label={`Status ${prop.title}`}
+                                value={prop.status}
+                                onChange={(e) =>
+                                  void updatePropertyStatus({
+                                    property: prop,
+                                    newStatus: e.target.value as PropertyStatus,
+                                    actor: user,
+                                    actorEmail: userEmail,
+                                  }).then(() =>
+                                    setActionMessage(`Status "${prop.title}" diperbarui dan notifikasi real-time dikirim ke pemilik.`)
+                                  )
+                                }
+                                className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-md bg-white"
+                              >
+                                <option value="active">Tayang Aktif</option>
+                                <option value="pending">Menunggu Tinjauan</option>
+                                <option value="sold">Terjual</option>
+                                <option value="rented">Tersewa</option>
+                                <option value="rejected">Ditolak</option>
+                              </select>
+                            </td>
+                            <td className="py-3 pl-3 text-right whitespace-nowrap space-x-2">
+                              <button
+                                type="button"
+                                onClick={() => onOpenDetail(prop)}
+                                className="px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-100"
+                              >
+                                Detail
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setHardDeleteTarget(prop)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-md"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Hard Delete
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
                       </tbody>
                     </table>
                   </div>
@@ -1278,9 +1205,9 @@ export function RoleDashboards({
           {section === 'admin-users' && user.role === 'admin' && (
             <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
               <div className="pb-4 border-b border-slate-200">
-                <h2 className="text-lg font-bold text-slate-900">Manajemen Pengguna & Peran (RBAC)</h2>
+                <h2 className="text-lg font-bold text-slate-900">Manajemen Pengguna & Peran (3 Role)</h2>
                 <p className="text-xs text-slate-500">
-                  Kelola verifikasi akun, promosi Agen Properti, dan periksa data identitas terisolasi.
+                  Kelola peran Visitor, Pemilik Properti, dan Administrator serta periksa data identitas terisolasi.
                 </p>
               </div>
               <div className="overflow-x-auto">
@@ -1294,73 +1221,71 @@ export function RoleDashboards({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
-                    {usersList.map((u) => (
-                      <tr key={u.uid} className="hover:bg-slate-50/70">
-                        <td className="py-3 pr-4">
-                          <div className="font-semibold text-slate-900">{u.displayName}</div>
-                          <div className="text-xs text-slate-500 font-mono">
-                            {u.uid.slice(0, 12)}... · {u.city || '-'}
-                            {u.requestedRole === 'agent' && (
-                              <span className="text-blue-700 font-sans font-semibold ml-1.5">
-                                · Mengajukan Agen
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <select
-                            aria-label={`Verifikasi ${u.displayName}`}
-                            value={u.verificationStatus}
-                            onChange={(e) =>
-                              void updateUserRoleAdmin({
-                                targetUser: u,
-                                newRole: u.role,
-                                newVerificationStatus: e.target.value as VerificationStatus,
-                                actor: user,
-                                actorEmail: userEmail,
-                              }).then(() => setActionMessage(`Status verifikasi ${u.displayName} diperbarui.`))
-                            }
-                            className="px-2 py-1.5 text-xs border border-slate-200 rounded-md bg-white"
-                          >
-                            <option value="unverified">Belum Verifikasi</option>
-                            <option value="verified">Terverifikasi</option>
-                            <option value="rejected">Ditolak</option>
-                          </select>
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <select
-                            aria-label={`Peran ${u.displayName}`}
-                            value={u.role}
-                            onChange={(e) =>
-                              void updateUserRoleAdmin({
-                                targetUser: u,
-                                newRole: e.target.value as UserRole,
-                                newVerificationStatus:
-                                  e.target.value === 'visitor' ? u.verificationStatus : 'verified',
-                                actor: user,
-                                actorEmail: userEmail,
-                              }).then(() => setActionMessage(`Peran ${u.displayName} diperbarui.`))
-                            }
-                            className="px-2 py-1.5 text-xs border border-slate-200 rounded-md bg-white"
-                          >
-                            <option value="visitor">Visitor</option>
-                            <option value="owner">Pemilik Properti</option>
-                            <option value="agent">Agen Properti</option>
-                            <option value="admin">Administrator</option>
-                          </select>
-                        </td>
-                        <td className="py-3 pl-3 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => void handleInspectUser(u)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-100"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            Lihat PII
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {usersList.map((u) => {
+                      const normalizedRole: UserRole =
+                        (u.role as string) === 'agent' ? 'owner' : u.role;
+                      return (
+                        <tr key={u.uid} className="hover:bg-slate-50/70">
+                          <td className="py-3 pr-4">
+                            <div className="font-semibold text-slate-900">{u.displayName}</div>
+                            <div className="text-xs text-slate-500 font-mono">
+                              {u.uid.slice(0, 12)}... · {u.city || '-'}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <select
+                              aria-label={`Verifikasi ${u.displayName}`}
+                              value={u.verificationStatus}
+                              onChange={(e) =>
+                                void updateUserRoleAdmin({
+                                  targetUser: u,
+                                  newRole: normalizedRole,
+                                  newVerificationStatus: e.target.value as VerificationStatus,
+                                  actor: user,
+                                  actorEmail: userEmail,
+                                }).then(() => setActionMessage(`Status verifikasi ${u.displayName} diperbarui.`))
+                              }
+                              className="px-2 py-1.5 text-xs border border-slate-200 rounded-md bg-white"
+                            >
+                              <option value="unverified">Belum Verifikasi</option>
+                              <option value="verified">Terverifikasi</option>
+                              <option value="rejected">Ditolak</option>
+                            </select>
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <select
+                              aria-label={`Peran ${u.displayName}`}
+                              value={normalizedRole}
+                              onChange={(e) =>
+                                void updateUserRoleAdmin({
+                                  targetUser: u,
+                                  newRole: e.target.value as UserRole,
+                                  newVerificationStatus:
+                                    e.target.value === 'visitor' ? u.verificationStatus : 'verified',
+                                  actor: user,
+                                  actorEmail: userEmail,
+                                }).then(() => setActionMessage(`Peran ${u.displayName} diperbarui.`))
+                              }
+                              className="px-2 py-1.5 text-xs border border-slate-200 rounded-md bg-white"
+                            >
+                              <option value="visitor">Visitor</option>
+                              <option value="owner">Pemilik Properti</option>
+                              <option value="admin">Administrator</option>
+                            </select>
+                          </td>
+                          <td className="py-3 pl-3 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => void handleInspectUser(u)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-100"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              Lihat PII
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1375,12 +1300,12 @@ export function RoleDashboards({
                   <Shield className="w-5 h-5 text-blue-700" />
                   <div>
                     <h2 className="text-lg font-bold text-slate-900">
-                      {user.role === 'admin' || user.role === 'agent'
+                      {user.role === 'admin'
                         ? 'Aktivitas Transaksi & Log Audit'
                         : 'Riwayat Aktivitas Akun Saya'}
                     </h2>
                     <p className="text-xs text-slate-500">
-                      {user.role === 'admin' || user.role === 'agent'
+                      {user.role === 'admin'
                         ? 'Pemantauan aktivitas penerbitan properti, perubahan status transaksi, dan sesi chat yang berlangsung.'
                         : 'Catatan aktivitas publikasi properti dan interaksi akun Anda.'}
                     </p>
@@ -1446,7 +1371,7 @@ export function RoleDashboards({
                           </td>
                           <td className="py-3 px-3 whitespace-nowrap">
                             <div className="font-semibold text-slate-900">{log.actorName}</div>
-                            <div className="text-slate-500">{ROLE_LABELS[log.actorRole]}</div>
+                            <div className="text-slate-500">{getRoleLabel(log.actorRole)}</div>
                           </td>
                           <td className="py-3 px-3 font-mono font-medium text-blue-800 whitespace-nowrap">
                             {log.action}

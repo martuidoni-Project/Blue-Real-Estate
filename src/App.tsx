@@ -3,7 +3,6 @@ import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   collection,
   doc,
-  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -42,11 +41,11 @@ import {
   type ChatThread,
   formatUSD,
   formatTimestamp,
+  getRoleLabel,
   type ListingType,
   PROPERTY_TYPE_LABELS,
   type PropertyListing,
   type PropertyType,
-  ROLE_LABELS,
   type UserProfile,
 } from './types';
 
@@ -65,7 +64,6 @@ function BlueRealEstateApp() {
   // Catalog & Map States
   const [activeProperties, setActiveProperties] = useState<PropertyListing[]>([]);
   const [loadingProperties, setLoadingProperties] = useState(true);
-  const [agents, setAgents] = useState<UserProfile[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [selectedProperty, setSelectedProperty] = useState<PropertyListing | null>(null);
   const [detailProperty, setDetailProperty] = useState<PropertyListing | null>(null);
@@ -87,7 +85,9 @@ function BlueRealEstateApp() {
   // Real-time Chat & Notifications
   const [activeChatThread, setActiveChatThread] = useState<ChatThread | null>(null);
   const [chatOpenSignal, setChatOpenSignal] = useState(0);
+  const [chatSyncing, setChatSyncing] = useState(false);
   const openingChatRef = useRef<string | null>(null);
+  const pendingChatPropertyRef = useRef<PropertyListing | null>(null);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [liveToast, setLiveToast] = useState<AppNotification | null>(null);
   const seenNotifIdsRef = useRef<Record<string, boolean>>({});
@@ -121,14 +121,19 @@ function BlueRealEstateApp() {
     return unsub;
   }, []);
 
-  // Live User Profile listener (reflects verification / role changes immediately)
+  // Live User Profile listener (reflects automatic Visitor -> Pemilik Properti promotion immediately)
   useEffect(() => {
     if (!authReady || !userProfile?.uid) return;
     const unsub = onSnapshot(
       doc(db, 'users', userProfile.uid),
       (snap) => {
         if (snap.exists()) {
-          setUserProfile(snap.data() as UserProfile);
+          const data = snap.data() as Omit<UserProfile, 'role'> & { role: string };
+          setUserProfile(
+            data.role === 'agent'
+              ? ({ ...data, role: 'owner' } as UserProfile)
+              : (data as UserProfile)
+          );
         }
       },
       (err) => handleFirestoreError(err, OperationType.GET, `users/${userProfile.uid}`)
@@ -162,7 +167,7 @@ function BlueRealEstateApp() {
     return unsub;
   }, []);
 
-  // Signed-in Listeners: Favorites, Notifications, Agents
+  // Signed-in Listeners: Favorites & Notifications
   useEffect(() => {
     if (!authReady || !userProfile?.uid) return;
 
@@ -208,10 +213,6 @@ function BlueRealEstateApp() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'notifications')
     );
 
-    void getDocs(query(collection(db, 'users'), where('role', '==', 'agent'), limit(20)))
-      .then((snap) => setAgents(snap.docs.map((d) => d.data() as UserProfile)))
-      .catch(() => {});
-
     return () => {
       unsubFav();
       unsubNotif();
@@ -230,18 +231,21 @@ function BlueRealEstateApp() {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
+      pendingChatPropertyRef.current = null;
       setAuthError(err instanceof Error ? err.message : 'Gagal masuk dengan Google.');
     }
   };
 
   const handleSignOut = async () => {
     setAccountMenuOpen(false);
+    pendingChatPropertyRef.current = null;
     await signOut(auth);
     setView('explore');
   };
 
   const handleOpenChatForProperty = async (property: PropertyListing) => {
     if (!userProfile) {
+      pendingChatPropertyRef.current = property;
       await handleSignIn();
       return;
     }
@@ -254,6 +258,30 @@ function BlueRealEstateApp() {
       return;
     }
     openingChatRef.current = property.id;
+    setAuthError(null);
+
+    const deterministicId = `${property.id}_${userProfile.uid}`.slice(0, 128);
+    const optimisticThread: ChatThread = {
+      id: deterministicId,
+      propertyId: property.id,
+      propertyTitle: property.title,
+      propertyImage: property.imageUrl,
+      visitorId: userProfile.uid,
+      visitorName: userProfile.displayName,
+      agentId: property.ownerId || property.agentId,
+      agentName: property.ownerName || property.agentName || 'Pemilik Properti',
+      ownerId: property.ownerId,
+      status: 'open',
+      lastMessage: 'Memulai konsultasi properti...',
+      lastSenderId: userProfile.uid,
+    };
+
+    // Pop open panel immediately on click/tap (especially responsive on mobile)
+    setActiveChatThread(optimisticThread);
+    setChatSyncing(true);
+    setChatOpenSignal((n) => n + 1);
+    setDetailProperty(null);
+
     try {
       const thread = await getOrCreateChatThread({
         property,
@@ -261,14 +289,25 @@ function BlueRealEstateApp() {
         visitorEmail: firebaseEmail,
       });
       setActiveChatThread(thread);
-      setChatOpenSignal((n) => n + 1);
-      setDetailProperty(null);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Gagal membuka panel chat.');
+      setActiveChatThread(null);
     } finally {
+      setChatSyncing(false);
       if (openingChatRef.current === property.id) {
         openingChatRef.current = null;
       }
     }
   };
+
+  // Auto-open pending chat immediately after Google Sign-In finishes
+  useEffect(() => {
+    if (userProfile && pendingChatPropertyRef.current) {
+      const pending = pendingChatPropertyRef.current;
+      pendingChatPropertyRef.current = null;
+      void handleOpenChatForProperty(pending);
+    }
+  }, [userProfile?.uid]);
 
   const handleToggleFavorite = async (property: PropertyListing) => {
     if (!userProfile) {
@@ -445,8 +484,7 @@ function BlueRealEstateApp() {
                     <div className="p-4 border-b border-slate-200 bg-slate-50">
                       <div className="text-sm font-bold text-slate-900 truncate">{userProfile.displayName}</div>
                       <div className="text-xs text-slate-500 mt-0.5">
-                        {ROLE_LABELS[userProfile.role]} ·{' '}
-                        {userProfile.verificationStatus === 'verified' ? 'Terverifikasi' : 'Belum Verifikasi'}
+                        {getRoleLabel(userProfile.role)}
                       </div>
                     </div>
 
@@ -493,7 +531,7 @@ function BlueRealEstateApp() {
                         }}
                         className="w-full text-left px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg"
                       >
-                        Buka Dasbor {ROLE_LABELS[userProfile.role]}
+                        Buka Dasbor {getRoleLabel(userProfile.role)}
                       </button>
                       <button
                         type="button"
@@ -578,10 +616,10 @@ function BlueRealEstateApp() {
                     Blue Real Estate · Portal Properti GTA San Andreas
                   </div>
                   <h1 className="text-4xl sm:text-5xl lg:text-[3.4rem] font-semibold text-white leading-[1.08] tracking-tight text-balance">
-                    Temukan & Pasarkan Properti GTA San Andreas Secara Langsung
+                    Temukan & Pasarkan Property di kota Jogjagamers
                   </h1>
                   <p className="text-base text-slate-300 leading-relaxed max-w-2xl">
-                    Jelajahi properti di Los Santos, San Fierro, Las Venturas, hingga Red County melalui peta interaktif San Andreas. Siapa saja dapat langsung memasarkan properti tanpa persetujuan Admin atau Agen, sementara Admin dan Agen memantau panel chat serta transaksi yang berlangsung.
+                    Jelajahi properti di Los Santos, San Fierro, Las Venturas, hingga Red County melalui peta interaktif San Andreas. Saat Visitor memasang iklan, peran otomatis berubah menjadi Pemilik Properti dan langsung dapat bertransaksi real-time dengan Visitor di Panel Chat tanpa izin Admin.
                   </p>
                   <div className="flex flex-wrap items-center gap-3 pt-1">
                     <button
@@ -616,12 +654,12 @@ function BlueRealEstateApp() {
                     </div>
                   </div>
                   <div>
-                    <div className="text-xs text-slate-400">Pemasaran Properti</div>
-                    <div className="text-2xl font-bold text-white mt-0.5">Terbuka & Langsung</div>
+                    <div className="text-xs text-slate-400">Sistem Peran</div>
+                    <div className="text-2xl font-bold text-white mt-0.5">Visitor · Pemilik · Admin</div>
                   </div>
                   <div>
-                    <div className="text-xs text-slate-400">Pengawasan Chat & Transaksi</div>
-                    <div className="text-2xl font-bold text-white mt-0.5">Admin & Agen</div>
+                    <div className="text-xs text-slate-400">Transaksi Panel Chat</div>
+                    <div className="text-2xl font-bold text-white mt-0.5">Real-Time Langsung</div>
                   </div>
                 </div>
               </div>
@@ -703,7 +741,7 @@ function BlueRealEstateApp() {
                     <p className="text-sm text-slate-600 mt-0.5">
                       {userProfile?.role === 'admin'
                         ? 'Sebagai Administrator, Anda dapat memuat 5 properti awal GTA San Andreas (Los Santos, San Fierro, Las Venturas) ke Firestore dengan satu klik.'
-                        : 'Silakan masuk dengan Google untuk langsung memasarkan properti pertama Anda di GTA San Andreas tanpa persetujuan Admin atau Agen.'}
+                        : 'Masuk sebagai Visitor dan pasang iklan pertama Anda—peran Anda otomatis berubah menjadi Pemilik Properti tanpa persetujuan Admin.'}
                     </p>
                   </div>
                   {userProfile?.role === 'admin' ? (
@@ -836,7 +874,7 @@ function BlueRealEstateApp() {
                                     className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#0A1628] hover:bg-blue-900 rounded-md transition-colors whitespace-nowrap"
                                   >
                                     <MessageSquare className="w-3 h-3" />
-                                    Tanya Agen
+                                    Tanya Pemilik
                                   </button>
                                   <button
                                     type="button"
@@ -882,10 +920,10 @@ function BlueRealEstateApp() {
               <div className="max-w-[1400px] mx-auto px-4 sm:px-6">
                 <div className="max-w-2xl mb-8">
                   <h2 className="text-3xl font-semibold text-[#0A1628] tracking-tight">
-                    Pasarkan Properti Anda Secara Langsung dalam Tiga Langkah
+                    Pasarkan & Transaksikan Properti Secara Langsung dalam Tiga Langkah
                   </h2>
                   <p className="text-sm text-slate-600 mt-1.5">
-                    Semua pengguna bebas memasarkan properti tanpa persetujuan Admin/Agen, disertai pemantauan chat dan aktivitas transaksi oleh Admin & Agen.
+                    Platform ini menggunakan 3 peran (Visitor, Pemilik Properti, Admin) agar transaksi properti berlangsung cepat dan transparan.
                   </p>
                 </div>
 
@@ -893,28 +931,28 @@ function BlueRealEstateApp() {
                   <div className="p-6 rounded-xl bg-[#f7f8fb] border border-slate-200/90 space-y-2.5">
                     <div className="flex items-center gap-2 text-[#0A1628] font-semibold text-sm">
                       <ShieldCheck className="w-4 h-4 text-blue-800" />
-                      <span>01. Masuk Akun Google Langsung</span>
+                      <span>01. Masuk Sebagai Visitor</span>
                     </div>
                     <p className="text-sm text-slate-600 leading-relaxed">
-                      Tidak perlu menunggu persetujuan Admin atau Agen—setiap pengguna yang masuk langsung memiliki akses memasarkan properti.
+                      Setiap pengguna baru masuk sebagai Visitor dan dapat langsung menanyakan properti kepada Pemilik Properti tanpa perlu izin Admin.
                     </p>
                   </div>
                   <div className="p-6 rounded-xl bg-[#f7f8fb] border border-slate-200/90 space-y-2.5">
                     <div className="flex items-center gap-2 text-[#0A1628] font-semibold text-sm">
                       <Building2 className="w-4 h-4 text-blue-800" />
-                      <span>02. Pasang BBCode Foto & Pin Peta</span>
+                      <span>02. Otomatis Jadi Pemilik Properti</span>
                     </div>
                     <p className="text-sm text-slate-600 leading-relaxed">
-                      Tentukan harga dalam Dolar ($), tempel BBCode foto, dan tandai koordinat (X, Y) di peta GTA San Andreas agar properti langsung tayang.
+                      Saat Visitor memasang iklan dengan harga Dolar ($), BBCode foto, dan titik peta GTA San Andreas, peran otomatis berubah menjadi Pemilik Properti.
                     </p>
                   </div>
                   <div className="p-6 rounded-xl bg-[#f7f8fb] border border-slate-200/90 space-y-2.5">
                     <div className="flex items-center gap-2 text-[#0A1628] font-semibold text-sm">
                       <MessageSquare className="w-4 h-4 text-blue-800" />
-                      <span>03. Pemantauan Chat & Transaksi</span>
+                      <span>03. Transaksi Real-Time di Panel Chat</span>
                     </div>
                     <p className="text-sm text-slate-600 leading-relaxed">
-                      Calon pembeli dapat langsung berdiskusi lewat panel chat, sementara Admin dan Agen memantau isi chat serta seluruh aktivitas transaksi.
+                      Visitor dan Pemilik Properti dapat bernegosiasi dan bertransaksi secara real-time di Panel Chat sementara Admin menjaga keamanan platform.
                     </p>
                   </div>
                 </div>
@@ -927,7 +965,6 @@ function BlueRealEstateApp() {
           <VerificationAndPublishView
             user={userProfile}
             userEmail={firebaseEmail}
-            agents={agents}
             onSignIn={() => void handleSignIn()}
             onPublished={() => setView('dashboard')}
           />
@@ -972,13 +1009,17 @@ function BlueRealEstateApp() {
         onStartChat={(prop) => void handleOpenChatForProperty(prop)}
       />
 
-      {/* Floating Visitor-to-Agent Live Chat Panel */}
+      {/* Floating Visitor-to-Owner Live Chat Panel */}
       <ChatPanel
         thread={activeChatThread}
         currentUser={userProfile}
         currentEmail={firebaseEmail}
         openSignal={chatOpenSignal}
-        onClose={() => setActiveChatThread(null)}
+        syncing={chatSyncing}
+        onClose={() => {
+          setActiveChatThread(null);
+          setChatSyncing(false);
+        }}
       />
     </div>
   );

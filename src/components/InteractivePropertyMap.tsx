@@ -505,6 +505,8 @@ export function InteractivePropertyMap({
           return (
             <div
               onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              onPointerUp={(e) => e.stopPropagation()}
               className="absolute bottom-3 right-3 z-30 w-[290px] sm:w-[310px] bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden"
             >
               <div className="relative aspect-[16/9] w-full bg-slate-100">
@@ -554,7 +556,7 @@ export function InteractivePropertyMap({
                     className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap"
                   >
                     <MessageSquare className="w-3 h-3" />
-                    Tanya Agen
+                    Tanya Pemilik
                   </button>
                 </div>
               </div>

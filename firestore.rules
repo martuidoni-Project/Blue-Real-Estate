@@ -36,7 +36,7 @@ service cloud.firestore {
     }
 
     function isValidRole(role) {
-      return role in ['visitor', 'owner', 'agent', 'admin'];
+      return role in ['visitor', 'owner', 'admin'];
     }
 
     // Validation Blueprints (Pillar 2)
@@ -185,12 +185,6 @@ service cloud.firestore {
         && data.seededAt is timestamp;
     }
 
-    function isAgent() {
-      return isSignedIn()
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'agent';
-    }
-
     // 1. Admins collection
     match /admins/{userId} {
       allow get: if isValidId(userId) && (isOwnerUid(userId) || isAdmin());
@@ -202,8 +196,8 @@ service cloud.firestore {
 
     // 2. Users collection (Public/Role metadata only; PII is in /private)
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwnerUid(userId) || isAdmin() || existing().role == 'agent');
-      allow list: if isAdmin() || (isSignedIn() && resource.data.role == 'agent');
+      allow get: if isValidId(userId) && (isOwnerUid(userId) || isAdmin() || existing().role == 'owner');
+      allow list: if isAdmin();
 
       allow create: if isValidId(userId)
         && isOwnerUid(userId)
@@ -229,17 +223,11 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'city', 'updatedAt'])
             && incoming().role == existing().role
             && incoming().verificationStatus == existing().verificationStatus) ||
-          // Action: Complete optional verification to become verified Property Owner
+          // Action: Visitor automatically upgrades to Property Owner (Pemilik Properti) when publishing a property
           (isOwnerUid(userId)
             && existing().role == 'visitor'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'verificationStatus', 'city', 'requestedRole', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
             && incoming().role == 'owner'
-            && incoming().verificationStatus == 'verified'
-            && existsAfter(/databases/$(database)/documents/users/$(userId)/private/info)) ||
-          // Action: Request Agent upgrade
-          (isOwnerUid(userId)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['requestedRole', 'agencyLicense', 'city', 'updatedAt'])
-            && incoming().role == existing().role
             && incoming().verificationStatus == existing().verificationStatus)
         );
 
@@ -279,17 +267,15 @@ service cloud.firestore {
       }
     }
 
-    // 3. Properties Collection (Any signed-in user can publish directly; Admin & Agent can monitor all transactions)
+    // 3. Properties Collection (Any signed-in Visitor/Owner/Admin can publish directly)
     match /properties/{propertyId} {
       allow get: if isValidId(propertyId) && (
         existing().status == 'active' ||
         isAdmin() ||
-        isAgent() ||
         (isSignedIn() && (existing().ownerId == request.auth.uid || existing().agentId == request.auth.uid))
       );
       allow list: if resource.data.status == 'active'
         || isAdmin()
-        || isAgent()
         || (isSignedIn() && (resource.data.ownerId == request.auth.uid || resource.data.agentId == request.auth.uid));
 
       allow create: if isValidId(propertyId)
@@ -313,18 +299,14 @@ service cloud.firestore {
           isAdmin() ||
           // Terminal state lock: non-admins cannot mutate sold or rented listings
           (!(existing().status in ['sold', 'rented']) && (
-            // Action: Owner edits listing details
+            // Action: Owner edits listing details or updates transaction status
             (existing().ownerId == request.auth.uid
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'title', 'description', 'price', 'listingType', 'propertyType',
                 'city', 'address', 'lat', 'lng', 'bedrooms', 'bathrooms',
                 'landArea', 'buildingArea', 'imageUrl', 'status', 'updatedAt'
               ])
-              && incoming().status in ['active', 'pending', 'sold', 'rented']) ||
-            // Action: Assigned Agent updates listing status or details
-            (existing().agentId == request.auth.uid
-              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'featured', 'updatedAt'])
-              && incoming().status in ['active', 'pending', 'sold', 'rented', 'rejected'])
+              && incoming().status in ['active', 'pending', 'sold', 'rented'])
           ))
         );
 
@@ -332,18 +314,16 @@ service cloud.firestore {
       allow delete: if isValidId(propertyId) && isAdmin();
     }
 
-    // 4. Chats Collection (Admin & Agent can read/list all chat panels for monitoring)
+    // 4. Chats Collection (Real-time direct chat between Visitor and Property Owner without Admin approval)
     match /chats/{chatId} {
       allow get: if isValidId(chatId) && isSignedIn() && (
         isAdmin() ||
-        isAgent() ||
         existing().visitorId == request.auth.uid ||
         existing().agentId == request.auth.uid ||
         existing().ownerId == request.auth.uid
       );
       allow list: if isSignedIn() && (
         isAdmin() ||
-        isAgent() ||
         resource.data.visitorId == request.auth.uid ||
         resource.data.agentId == request.auth.uid ||
         resource.data.ownerId == request.auth.uid
@@ -380,18 +360,16 @@ service cloud.firestore {
       // Hard delete restricted strictly to Administrator
       allow delete: if isValidId(chatId) && isAdmin();
 
-      // Messages Subcollection (Master Gate Pattern + Admin & Agent read oversight)
+      // Messages Subcollection (Master Gate Pattern: Visitor, Property Owner, or Admin)
       match /messages/{messageId} {
         allow get: if isValidId(chatId) && isValidId(messageId) && isSignedIn() && (
           isAdmin() ||
-          isAgent() ||
           get(/databases/$(database)/documents/chats/$(chatId)).data.visitorId == request.auth.uid ||
           get(/databases/$(database)/documents/chats/$(chatId)).data.agentId == request.auth.uid ||
           get(/databases/$(database)/documents/chats/$(chatId)).data.ownerId == request.auth.uid
         );
         allow list: if isValidId(chatId) && isSignedIn() && (
           isAdmin() ||
-          isAgent() ||
           get(/databases/$(database)/documents/chats/$(chatId)).data.visitorId == request.auth.uid ||
           get(/databases/$(database)/documents/chats/$(chatId)).data.agentId == request.auth.uid ||
           get(/databases/$(database)/documents/chats/$(chatId)).data.ownerId == request.auth.uid
@@ -448,13 +426,13 @@ service cloud.firestore {
       );
     }
 
-    // 6. Security Activity Audit Logs (Append-Only; Admin & Agent can monitor ongoing transactions)
+    // 6. Security Activity Audit Logs (Append-Only)
     match /auditLogs/{logId} {
       allow get: if isValidId(logId) && isSignedIn() && (
-        isAdmin() || isAgent() || existing().actorId == request.auth.uid
+        isAdmin() || existing().actorId == request.auth.uid
       );
       allow list: if isSignedIn() && (
-        isAdmin() || isAgent() || resource.data.actorId == request.auth.uid
+        isAdmin() || resource.data.actorId == request.auth.uid
       );
 
       allow create: if isValidId(logId)

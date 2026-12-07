@@ -5,6 +5,7 @@ import { createPropertyListing } from '../lib/firestoreService';
 import {
   FIELD_LIMITS,
   GENERATED_PROPERTY_GALLERY,
+  getRoleLabel,
   type ListingType,
   type PropertyType,
   type UserProfile,
@@ -15,19 +16,16 @@ import { PropertyImage } from './PropertyImage';
 interface VerificationAndPublishViewProps {
   user: UserProfile | null;
   userEmail: string;
-  agents: UserProfile[];
   onSignIn: () => void;
-  onPublished: (propertyId: string) => void;
+  onPublished: (propertyId: string, promotedToOwner: boolean) => void;
 }
 
 export function VerificationAndPublishView({
   user,
   userEmail,
-  agents,
   onSignIn,
   onPublished,
 }: VerificationAndPublishViewProps) {
-  // Listing State
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('450000');
@@ -38,7 +36,6 @@ export function VerificationAndPublishView({
   const [lat, setLat] = useState(-13);
   const [lng, setLng] = useState(21.3333);
   const [imageInput, setImageInput] = useState<string>('');
-  const [selectedAgentId, setSelectedAgentId] = useState('');
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [publishedSuccess, setPublishedSuccess] = useState<string | null>(null);
@@ -56,7 +53,7 @@ export function VerificationAndPublishView({
             Masuk untuk Memasarkan Properti Anda
           </h2>
           <p className="text-sm text-slate-600 max-w-md mx-auto mb-6">
-            Setiap pengguna dapat langsung memasarkan properti di GTA San Andreas tanpa harus menunggu persetujuan Admin atau Agen—cukup masuk dengan akun Google Anda.
+            Saat Visitor memasang iklan properti, peran akun Anda otomatis menjadi Pemilik Properti tanpa perlu persetujuan Admin. Visitor dan Pemilik Properti dapat langsung bertransaksi secara real-time di Panel Chat.
           </p>
           <button
             type="button"
@@ -84,8 +81,7 @@ export function VerificationAndPublishView({
 
     setPublishing(true);
     try {
-      const assignedAgent = agents.find((a) => a.uid === selectedAgentId);
-      const propId = await createPropertyListing({
+      const { propertyId, promotedToOwner } = await createPropertyListing({
         user,
         email: userEmail,
         title,
@@ -102,14 +98,16 @@ export function VerificationAndPublishView({
         landArea: 0,
         buildingArea: 0,
         imageUrl: parsedImage.url,
-        agentId: assignedAgent?.uid || user.uid,
-        agentName: assignedAgent?.displayName || user.displayName,
       });
-      setPublishedSuccess(`Properti "${title}" berhasil diterbitkan secara langsung!`);
+      setPublishedSuccess(
+        promotedToOwner
+          ? `Properti "${title}" berhasil diterbitkan dan peran Anda otomatis menjadi Pemilik Properti!`
+          : `Properti "${title}" berhasil diterbitkan secara langsung!`
+      );
       setTitle('');
       setDescription('');
       setImageInput('');
-      onPublished(propId);
+      onPublished(propertyId, promotedToOwner);
     } catch (err) {
       setPublishError(err instanceof Error ? err.message : 'Gagal menerbitkan properti.');
     } finally {
@@ -123,18 +121,20 @@ export function VerificationAndPublishView({
       <div className="bg-gradient-to-r from-[#0A1628] to-[#13294B] text-white border border-slate-800 rounded-2xl p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
         <div>
           <div className="text-xs font-medium text-[#D9B978] mb-1 tracking-wide">
-            Pemasaran Properti Terbuka · Tanpa Persetujuan Admin & Agen
+            Peran Saat Ini: {getRoleLabel(user.role)} · Publikasi Langsung Tanpa Persetujuan Admin
           </div>
           <h1 className="text-3xl font-semibold text-white">
             Terbitkan Iklan Properti Baru
           </h1>
           <p className="text-sm text-slate-300 mt-1">
-            Semua pengguna dapat memasarkan properti secara langsung. Iklan langsung tayang di peta interaktif, sementara Admin dan Agen memantau chat serta aktivitas transaksi.
+            {user.role === 'visitor'
+              ? 'Begitu Anda memasang iklan properti, peran Anda otomatis berubah menjadi Pemilik Properti dan langsung dapat bertransaksi dengan Visitor di Panel Chat.'
+              : 'Iklan properti Anda langsung tayang di peta interaktif dan siap dihubungi Visitor secara real-time melalui Panel Chat.'}
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs font-semibold px-3.5 py-2 rounded-lg border shrink-0 bg-white/10 border-white/15 text-white">
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          <span>Akses Langsung Aktif</span>
+          <span>{user.role === 'visitor' ? 'Auto Jadi Pemilik Properti' : 'Akses Langsung Aktif'}</span>
         </div>
       </div>
 
@@ -222,22 +222,11 @@ export function VerificationAndPublishView({
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Pendamping Chat Calon Pembeli (Opsional)
+              Pemilik Properti & Kontak Chat
             </label>
-            <select
-              value={selectedAgentId}
-              onChange={(e) => setSelectedAgentId(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="">Saya Sendiri ({user.displayName})</option>
-              {agents
-                .filter((a) => a.uid !== user.uid)
-                .map((agent) => (
-                  <option key={agent.uid} value={agent.uid}>
-                    {agent.displayName} (Agen Properti)
-                  </option>
-                ))}
-            </select>
+            <div className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg bg-slate-50 text-slate-700">
+              {user.displayName} (Langsung di Panel Chat)
+            </div>
           </div>
 
           <div className="md:col-span-2">

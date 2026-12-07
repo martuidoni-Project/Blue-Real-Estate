@@ -1,6 +1,6 @@
 import type { Timestamp } from 'firebase/firestore';
 
-export type UserRole = 'visitor' | 'owner' | 'agent' | 'admin';
+export type UserRole = 'visitor' | 'owner' | 'admin';
 export type VerificationStatus = 'unverified' | 'verified' | 'rejected';
 export type ListingType = 'sale' | 'rent';
 export type PropertyType = 'house' | 'apartment' | 'villa' | 'commercial' | 'land';
@@ -34,7 +34,7 @@ export interface UserProfile {
   photoURL?: string;
   role: UserRole;
   verificationStatus: VerificationStatus;
-  requestedRole?: 'none' | 'agent';
+  requestedRole?: 'none';
   city?: string;
   agencyLicense?: string;
   createdAt?: Timestamp;
@@ -200,9 +200,14 @@ export function formatTimestamp(ts?: Timestamp | null): string {
 export const ROLE_LABELS: Record<UserRole, string> = {
   visitor: 'Visitor',
   owner: 'Pemilik Properti',
-  agent: 'Agen Properti',
   admin: 'Administrator',
 };
+
+export function getRoleLabel(role?: string | null): string {
+  if (role === 'admin') return ROLE_LABELS.admin;
+  if (role === 'owner') return ROLE_LABELS.owner;
+  return ROLE_LABELS.visitor;
+}
 
 export const STATUS_LABELS: Record<PropertyStatus, string> = {
   pending: 'Menunggu Tinjauan',
