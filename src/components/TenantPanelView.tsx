@@ -94,6 +94,7 @@ export function TenantPanelView({
   // Publish Form Drawer/Section State
   const [showPublishForm, setShowPublishForm] = useState(false);
   const [title, setTitle] = useState('');
+  const [icNumber, setIcNumber] = useState('');
   const [description, setDescription] = useState('');
   const [city, setCity] = useState('Los Santos');
   const [address, setAddress] = useState('Vinewood Boulevard Kav. 21, Vinewood');
@@ -167,7 +168,7 @@ export function TenantPanelView({
       }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const hay = `${t.title} ${t.city} ${t.address} ${t.ownerName}`.toLowerCase();
+        const hay = `${t.title} ${t.city} ${t.address} ${t.ownerName} ${t.icNumber || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       if (filterByViewport && mapBounds) {
@@ -246,6 +247,7 @@ export function TenantPanelView({
         email: userEmail,
         title,
         description,
+        icNumber,
         city,
         address,
         lat,
@@ -264,6 +266,7 @@ export function TenantPanelView({
           : `Tenant "${title}" berhasil diterbitkan dengan ${previewAvailable} kamar kosong siap sewa.`
       );
       setTitle('');
+      setIcNumber('');
       setDescription('');
       setImageInput('');
       setShowPublishForm(false);
@@ -568,6 +571,38 @@ export function TenantPanelView({
                     />
                   </div>
 
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Nomor IC *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={FIELD_LIMITS.TENANT_IC_MIN}
+                      maxLength={FIELD_LIMITS.TENANT_IC_MAX}
+                      value={icNumber}
+                      onChange={(e) => setIcNumber(e.target.value)}
+                      placeholder="Contoh: 714208 / Nomor IC Jogjagamers"
+                      className="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Alamat Property *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={5}
+                      maxLength={FIELD_LIMITS.ADDRESS_MAX}
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder="Contoh: Vinewood Boulevard Kav. 21, Vinewood"
+                      className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+
                   {/* Room Inventory: Available vs Currently Occupied */}
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -750,6 +785,7 @@ export function TenantPanelView({
                       <input
                         type="text"
                         required
+                        minLength={2}
                         maxLength={FIELD_LIMITS.CITY_MAX}
                         value={city}
                         onChange={(e) => setCity(e.target.value)}
@@ -757,14 +793,15 @@ export function TenantPanelView({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Alamat Lengkap *</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Sinkronisasi Alamat Property *</label>
                       <input
                         type="text"
                         required
+                        minLength={5}
                         maxLength={FIELD_LIMITS.ADDRESS_MAX}
                         value={address}
                         onChange={(e) => setAddress(e.target.value)}
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50/70"
                       />
                     </div>
                   </div>
@@ -946,9 +983,12 @@ export function TenantPanelView({
 
                         <div className="sm:col-span-7 p-4 flex flex-col justify-between space-y-3">
                           <div className="space-y-1.5">
-                            <div className="flex items-center justify-between text-[11px] text-slate-500">
-                              <span className="font-medium text-blue-800">Pemilik: {tenant.ownerName}</span>
-                              <span className="font-mono">X:{sa.saX} Y:{sa.saY}</span>
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                              <span className="font-medium text-blue-800 truncate">
+                                Pemilik: {tenant.ownerName}
+                                {tenant.icNumber ? ` · IC: ${tenant.icNumber}` : ''}
+                              </span>
+                              <span className="font-mono shrink-0">X:{sa.saX} Y:{sa.saY}</span>
                             </div>
                             <h3 className="text-base font-bold text-[#0A1628] line-clamp-1">
                               {tenant.title}
@@ -1108,11 +1148,15 @@ export function TenantPanelView({
             className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
-              <div>
+              <div className="min-w-0">
                 <div className="text-xs font-semibold text-blue-700">Konfirmasi Sewa Kamar Tenant</div>
                 <h3 className="text-base font-bold text-slate-900 mt-0.5 line-clamp-1">
                   {rentModalTenant.title}
                 </h3>
+                <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                  {rentModalTenant.address}, {rentModalTenant.city}
+                  {rentModalTenant.icNumber ? ` · IC: ${rentModalTenant.icNumber}` : ''}
+                </div>
               </div>
               <button
                 type="button"

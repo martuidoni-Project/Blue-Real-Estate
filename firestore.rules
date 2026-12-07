@@ -113,12 +113,13 @@ service cloud.firestore {
         'status', 'ownerId', 'ownerName', 'createdAt', 'updatedAt'
       ])
       && data.keys().hasOnly([
-        'title', 'description', 'city', 'address', 'lat', 'lng', 'imageUrl',
+        'title', 'description', 'icNumber', 'city', 'address', 'lat', 'lng', 'imageUrl',
         'totalRooms', 'occupiedRooms', 'price7Days', 'price14Days', 'price30Days',
         'status', 'ownerId', 'ownerName', 'createdAt', 'updatedAt'
       ])
       && data.title is string && data.title.size() >= 5 && data.title.size() <= 140
       && data.description is string && data.description.size() >= 10 && data.description.size() <= 2000
+      && (!('icNumber' in data) || (data.icNumber is string && data.icNumber.size() >= 2 && data.icNumber.size() <= 40))
       && data.city is string && data.city.size() >= 2 && data.city.size() <= 80
       && data.address is string && data.address.size() >= 5 && data.address.size() <= 240
       && (data.lat is int || data.lat is float) && data.lat >= -90 && data.lat <= 90
@@ -386,6 +387,7 @@ service cloud.firestore {
       allow create: if isValidId(tenantId)
         && isSignedIn()
         && isValidTenantListing(incoming())
+        && 'icNumber' in incoming()
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
@@ -403,7 +405,7 @@ service cloud.firestore {
           isAdmin() ||
           (isOwnerUid(existing().ownerId)
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'description', 'city', 'address', 'lat', 'lng', 'imageUrl',
+              'title', 'description', 'icNumber', 'city', 'address', 'lat', 'lng', 'imageUrl',
               'totalRooms', 'occupiedRooms', 'price7Days', 'price14Days', 'price30Days',
               'status', 'updatedAt'
             ]))

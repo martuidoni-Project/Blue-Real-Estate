@@ -71,11 +71,12 @@
     },
     "TenantListing": {
       "title": "TenantListing",
-      "description": "Room rental / Tenant listing with configurable room capacity, occupied count, and 7/14/30-day rates.",
+      "description": "Room rental / Tenant listing with owner IC number, property address, configurable room capacity, occupied count, and 7/14/30-day rates.",
       "type": "object",
       "properties": {
         "title": { "type": "string", "minLength": 5, "maxLength": 140 },
         "description": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "icNumber": { "type": "string", "minLength": 2, "maxLength": 40 },
         "city": { "type": "string", "minLength": 2, "maxLength": 80 },
         "address": { "type": "string", "minLength": 5, "maxLength": 240 },
         "lat": { "type": "number" },
@@ -93,7 +94,7 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "title", "description", "city", "address", "lat", "lng", "imageUrl",
+        "title", "description", "icNumber", "city", "address", "lat", "lng", "imageUrl",
         "totalRooms", "occupiedRooms", "price7Days", "price14Days", "price30Days",
         "status", "ownerId", "ownerName", "createdAt", "updatedAt"
       ]

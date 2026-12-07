@@ -19,6 +19,8 @@ export const FIELD_LIMITS = {
   PHONE_MAX: 24,
   ID_NUMBER_MIN: 8,
   ID_NUMBER_MAX: 32,
+  TENANT_IC_MIN: 2,
+  TENANT_IC_MAX: 40,
   TITLE_MIN: 5,
   TITLE_MAX: 140,
   DESCRIPTION_MIN: 10,
@@ -146,6 +148,7 @@ export interface TenantListing {
   id: string;
   title: string;
   description: string;
+  icNumber?: string;
   city: string;
   address: string;
   lat: number;

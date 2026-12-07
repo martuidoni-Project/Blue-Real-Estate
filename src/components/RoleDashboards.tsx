@@ -152,6 +152,8 @@ export function RoleDashboards({
   const [editError, setEditError] = useState<string | null>(null);
   const [editingTenant, setEditingTenant] = useState<TenantListing | null>(null);
   const [editTenantTitle, setEditTenantTitle] = useState('');
+  const [editTenantIcNumber, setEditTenantIcNumber] = useState('');
+  const [editTenantAddress, setEditTenantAddress] = useState('');
   const [editTotalRooms, setEditTotalRooms] = useState('1');
   const [editOccupiedRooms, setEditOccupiedRooms] = useState('0');
   const [editPrice7, setEditPrice7] = useState('500');
@@ -638,6 +640,8 @@ export function RoleDashboards({
         tenant: editingTenant,
         updates: {
           title: editTenantTitle.trim(),
+          icNumber: editTenantIcNumber.trim(),
+          address: editTenantAddress.trim(),
           totalRooms: Number(editTotalRooms),
           occupiedRooms: Number(editOccupiedRooms),
           price7Days: Number(editPrice7),
@@ -1315,8 +1319,9 @@ export function RoleDashboards({
                             <tr key={tenant.id} className="hover:bg-slate-50/70">
                               <td className="py-3 pr-4">
                                 <div className="font-semibold text-slate-900 line-clamp-1">{tenant.title}</div>
-                                <div className="text-xs text-slate-500">
-                                  {tenant.city} · Status: {tenant.status === 'active' ? 'Aktif' : 'Nonaktif'}
+                                <div className="text-xs text-slate-500 line-clamp-1">
+                                  {tenant.icNumber ? `IC: ${tenant.icNumber} · ` : ''}
+                                  {tenant.address}, {tenant.city} · Status: {tenant.status === 'active' ? 'Aktif' : 'Nonaktif'}
                                 </div>
                               </td>
                               <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
@@ -1336,6 +1341,8 @@ export function RoleDashboards({
                                   onClick={() => {
                                     setEditingTenant(tenant);
                                     setEditTenantTitle(tenant.title);
+                                    setEditTenantIcNumber(tenant.icNumber || '');
+                                    setEditTenantAddress(tenant.address);
                                     setEditTotalRooms(String(tenant.totalRooms));
                                     setEditOccupiedRooms(String(tenant.occupiedRooms));
                                     setEditPrice7(String(tenant.price7Days));
@@ -1638,8 +1645,10 @@ export function RoleDashboards({
                           <tr key={t.id} className="hover:bg-slate-50/70">
                             <td className="py-3 pr-4">
                               <div className="font-semibold text-slate-900 line-clamp-1">{t.title}</div>
-                              <div className="text-xs text-slate-500">
-                                Pemilik: {t.ownerName} · {t.city}
+                              <div className="text-xs text-slate-500 line-clamp-1">
+                                Pemilik: {t.ownerName}
+                                {t.icNumber ? ` · IC: ${t.icNumber}` : ''}
+                                {` · ${t.address}, ${t.city}`}
                               </div>
                             </td>
                             <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
@@ -2125,6 +2134,33 @@ export function RoleDashboards({
                 onChange={(e) => setEditTenantTitle(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Nomor IC *</label>
+                <input
+                  type="text"
+                  required
+                  minLength={FIELD_LIMITS.TENANT_IC_MIN}
+                  maxLength={FIELD_LIMITS.TENANT_IC_MAX}
+                  value={editTenantIcNumber}
+                  onChange={(e) => setEditTenantIcNumber(e.target.value)}
+                  placeholder="Contoh: 714208"
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Alamat Property *</label>
+                <input
+                  type="text"
+                  required
+                  minLength={5}
+                  maxLength={FIELD_LIMITS.ADDRESS_MAX}
+                  value={editTenantAddress}
+                  onChange={(e) => setEditTenantAddress(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>

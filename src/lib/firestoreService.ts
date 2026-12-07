@@ -1048,6 +1048,7 @@ export async function createTenantListing(params: {
   email: string;
   title: string;
   description: string;
+  icNumber: string;
   city: string;
   address: string;
   lat: number;
@@ -1062,11 +1063,21 @@ export async function createTenantListing(params: {
   const path = 'tenantListings';
   const cleanTitle = clampString(params.title, FIELD_LIMITS.TITLE_MAX);
   const cleanDesc = clampString(params.description, FIELD_LIMITS.DESCRIPTION_MAX);
+  const cleanIcNumber = clampString(params.icNumber, FIELD_LIMITS.TENANT_IC_MAX);
   const cleanCity = clampString(params.city, FIELD_LIMITS.CITY_MAX);
   const cleanAddress = clampString(params.address, FIELD_LIMITS.ADDRESS_MAX);
 
   if (cleanTitle.length < FIELD_LIMITS.TITLE_MIN) {
     throw new Error('Judul iklan Tenant minimal 5 karakter.');
+  }
+  if (cleanIcNumber.length < FIELD_LIMITS.TENANT_IC_MIN) {
+    throw new Error('Nomor IC minimal 2 karakter.');
+  }
+  if (cleanAddress.length < 5) {
+    throw new Error('Alamat Property minimal 5 karakter.');
+  }
+  if (cleanCity.length < 2) {
+    throw new Error('Nama kota minimal 2 karakter.');
   }
   if (cleanDesc.length < FIELD_LIMITS.DESCRIPTION_MIN) {
     throw new Error('Deskripsi kamar Tenant minimal 10 karakter.');
@@ -1106,6 +1117,7 @@ export async function createTenantListing(params: {
     batch.set(tenantRef, {
       title: cleanTitle,
       description: cleanDesc,
+      icNumber: cleanIcNumber,
       city: cleanCity,
       address: cleanAddress,
       lat: Number(params.lat),
@@ -1142,7 +1154,7 @@ export async function createTenantListing(params: {
       targetId: tenantRef.id,
       details: `${
         shouldPromote ? 'Visitor otomatis menjadi Pemilik Properti & menerbitkan' : 'Menerbitkan'
-      } Tenant "${cleanTitle}" (${totalRooms} kamar, ${occupiedRooms} terisi awal) di ${cleanCity}.`,
+      } Tenant "${cleanTitle}" (IC: ${cleanIcNumber}, Alamat: ${cleanAddress}, ${totalRooms} kamar, ${occupiedRooms} terisi awal) di ${cleanCity}.`,
     });
 
     await sendRealtimeNotification({
@@ -1167,6 +1179,8 @@ export async function updateTenantListing(params: {
   updates: {
     title?: string;
     description?: string;
+    icNumber?: string;
+    address?: string;
     totalRooms?: number;
     occupiedRooms?: number;
     price7Days?: number;
@@ -1204,6 +1218,16 @@ export async function updateTenantListing(params: {
     const d = clampString(params.updates.description, FIELD_LIMITS.DESCRIPTION_MAX);
     if (d.length < FIELD_LIMITS.DESCRIPTION_MIN) throw new Error('Deskripsi minimal 10 karakter.');
     payload.description = d;
+  }
+  if (typeof params.updates.icNumber === 'string' && params.updates.icNumber.trim().length > 0) {
+    const ic = clampString(params.updates.icNumber, FIELD_LIMITS.TENANT_IC_MAX);
+    if (ic.length < FIELD_LIMITS.TENANT_IC_MIN) throw new Error('Nomor IC minimal 2 karakter.');
+    payload.icNumber = ic;
+  }
+  if (typeof params.updates.address === 'string') {
+    const addr = clampString(params.updates.address, FIELD_LIMITS.ADDRESS_MAX);
+    if (addr.length < 5) throw new Error('Alamat Property minimal 5 karakter.');
+    payload.address = addr;
   }
   if (typeof params.updates.price7Days === 'number' && params.updates.price7Days > 0) {
     payload.price7Days = Math.round(params.updates.price7Days);
@@ -1517,6 +1541,7 @@ export async function seedInitialTenants(adminUser: UserProfile, adminEmail: str
         title: 'Kost Eksklusif Vinewood Hills Suites',
         description:
           'Kamar kost modern di kawasan Vinewood Hills dengan tempat tidur king-size, AC, kamar mandi dalam, parkir aman, dan akses cepat ke pusat Los Santos.',
+        icNumber: '714208',
         city: 'Los Santos',
         address: 'Vinewood Boulevard Kav. 21, Vinewood',
         lat: -650 / 60,
@@ -1533,6 +1558,7 @@ export async function seedInitialTenants(adminUser: UserProfile, adminEmail: str
         title: 'Apartemen Tenant Paradiso Bay View',
         description:
           'Kamar tenant strategis menghadap teluk San Fierro lengkap dengan dapur bersama, Wi-Fi berkecepatan tinggi, dan layanan kebersihan mingguan.',
+        icNumber: '339150',
         city: 'San Fierro',
         address: 'Paradiso Avenue No. 88, San Fierro',
         lat: 1100 / 60,
@@ -1549,6 +1575,7 @@ export async function seedInitialTenants(adminUser: UserProfile, adminEmail: str
         title: 'Suite Sewa Kamar The Strip Oasis',
         description:
           'Kamar sewa harian, mingguan, hingga bulanan tepat di koridor The Strip Las Venturas dengan kolam renang bersama dan keamanan 24 jam.',
+        icNumber: '882419',
         city: 'Las Venturas',
         address: 'The Strip North No. 34, Las Venturas',
         lat: 1520 / 60,
@@ -1566,6 +1593,7 @@ export async function seedInitialTenants(adminUser: UserProfile, adminEmail: str
       batch.set(doc(db, 'tenantListings', item.id), {
         title: item.title,
         description: item.description,
+        icNumber: item.icNumber,
         city: item.city,
         address: item.address,
         lat: item.lat,
